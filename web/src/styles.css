@@ -1,0 +1,1653 @@
+/*
+ * Visual language is inherited from internal/report/template.html so the
+ * exported HTML report and this console look like one product. Tokens, severity
+ * treatment, card and table rules are deliberately the same values.
+ *
+ * Severity is always spelled out in words. Colour is reinforcement only; every
+ * screen here has to survive greyscale printing and colour-blind readers.
+ *
+ * No @font-face and no @import: system fonts only, so the console makes zero
+ * network requests of its own.
+ */
+
+:root {
+  --ink: #14181f;
+  --ink-soft: #4a5461;
+  --line: #d7dce3;
+  --panel: #ffffff;
+  --page: #f4f6f9;
+  --accent: #1f4fa8;
+  --focus: #0b63d6;
+
+  --sev-critical: #7c1010;
+  --sev-high: #ad3e05;
+  --sev-medium: #8a6106;
+  --sev-low: #1f4fa8;
+  --sev-info: #3f6b6f;
+  --sev-unknown: #5b6673;
+
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
+    monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 0.35rem;
+  letter-spacing: -0.01em;
+}
+h2 {
+  font-size: 1.15rem;
+  margin: 0 0 0.75rem;
+}
+h3 {
+  font-size: 1rem;
+  margin: 0 0 0.35rem;
+}
+h4 {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  margin: 0.9rem 0 0.25rem;
+}
+p {
+  margin: 0.4rem 0;
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--accent);
+}
+
+/* One visible, high-contrast focus ring everywhere; keyboard users are the
+   primary operators of a console like this. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 0.5rem 0.8rem;
+  z-index: 20;
+}
+.skip-link:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+}
+
+/* ---------- shell ---------- */
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 0.65rem 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-size: 1.05rem;
+}
+.brand svg {
+  display: block;
+}
+.brand .ver {
+  font-weight: 400;
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+  font-family: var(--mono);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+.nav a {
+  display: inline-block;
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--ink-soft);
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.nav a:hover {
+  background: var(--page);
+  color: var(--ink);
+}
+.nav a[aria-current='page'] {
+  background: var(--page);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 4rem;
+}
+
+footer.site {
+  max-width: 72rem;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 1.25rem 2rem;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+section {
+  margin-top: 1.75rem;
+}
+section:first-of-type {
+  margin-top: 0;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.1rem 1.25rem;
+}
+
+.sub {
+  color: var(--ink-soft);
+  margin: 0;
+}
+/* The house error modifier, as on .tool-detail and .ai-note: the block keeps its
+   measure, the colour says it failed. */
+.sub.error {
+  color: var(--sev-critical);
+}
+.lede {
+  color: var(--ink-soft);
+  margin: -0.35rem 0 0.9rem;
+  max-width: 60rem;
+}
+.count {
+  font-weight: 400;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+}
+.meta div {
+  margin: 0.35rem 0;
+}
+.meta dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+.meta dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.spread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* ---------- severity ---------- */
+
+.pill {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: #ffffff;
+  background: var(--sev-unknown);
+}
+.pill.sev-critical {
+  background: var(--sev-critical);
+}
+.pill.sev-high {
+  background: var(--sev-high);
+}
+.pill.sev-medium {
+  background: var(--sev-medium);
+}
+.pill.sev-low {
+  background: var(--sev-low);
+}
+.pill.sev-info {
+  background: var(--sev-info);
+}
+.pill.sev-unknown {
+  background: var(--sev-unknown);
+}
+
+/* ---------- severity histogram ---------- */
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.counts li {
+  /* Compact chips, as in the exported HTML report: stretching three severities
+     across a wide window turns a histogram into decoration. */
+  min-width: 8rem;
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  background: var(--panel);
+}
+.counts li.sev-critical {
+  border-left-color: var(--sev-critical);
+}
+.counts li.sev-high {
+  border-left-color: var(--sev-high);
+}
+.counts li.sev-medium {
+  border-left-color: var(--sev-medium);
+}
+.counts li.sev-low {
+  border-left-color: var(--sev-low);
+}
+.counts li.sev-info {
+  border-left-color: var(--sev-info);
+}
+.counts li.sev-unknown {
+  border-left-color: var(--sev-unknown);
+}
+.counts .n {
+  display: block;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.counts .l {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+/* Proportion bar: a second, redundant encoding of the same numbers. Width is
+   the signal, so it reads without colour. */
+.counts .bar {
+  display: block;
+  height: 4px;
+  margin-top: 0.4rem;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.55;
+}
+.counts li.sev-critical .bar {
+  color: var(--sev-critical);
+}
+.counts li.sev-high .bar {
+  color: var(--sev-high);
+}
+.counts li.sev-medium .bar {
+  color: var(--sev-medium);
+}
+.counts li.sev-low .bar {
+  color: var(--sev-low);
+}
+.counts li.sev-info .bar {
+  color: var(--sev-info);
+}
+.counts li.sev-unknown .bar {
+  color: var(--sev-unknown);
+}
+.total {
+  color: var(--ink-soft);
+  margin-top: 0.7rem;
+}
+
+/* ---------- banners ---------- */
+
+.banner {
+  background: #fff6e5;
+  border: 1px solid #d79b1e;
+  border-left: 6px solid #d79b1e;
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+.banner h2 {
+  margin-bottom: 0.2rem;
+}
+/* Scanner and stage are short single words. Without this the auto table layout
+   steals their width for the long error text and hyphen-free `collect` gets
+   shredded across two lines. */
+.banner th:nth-child(1),
+.banner td:nth-child(1),
+.banner th:nth-child(2),
+.banner td:nth-child(2) {
+  white-space: nowrap;
+  width: 1%;
+}
+.banner td code {
+  overflow-wrap: normal;
+}
+.banner.bad {
+  background: #fdecec;
+  border-color: var(--sev-critical);
+  border-left-color: var(--sev-critical);
+}
+.banner.good {
+  background: #edf7f1;
+  border-color: #1f6f4a;
+  border-left-color: #1f6f4a;
+}
+
+/* ---------- cards ---------- */
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  border-radius: 10px;
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 0.75rem;
+}
+.card.sev-critical {
+  border-left-color: var(--sev-critical);
+}
+.card.sev-high {
+  border-left-color: var(--sev-high);
+}
+.card.sev-medium {
+  border-left-color: var(--sev-medium);
+}
+.card.sev-low {
+  border-left-color: var(--sev-low);
+}
+.card.sev-info {
+  border-left-color: var(--sev-info);
+}
+.card.sev-unknown {
+  border-left-color: var(--sev-unknown);
+}
+.card ul,
+.card ol {
+  margin: 0.2rem 0;
+  padding-left: 1.2rem;
+}
+.card .rule {
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  margin: 0;
+}
+.card h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* A whole card that navigates. Rendered as a real <a> so it is focusable,
+   Enter-activatable and middle-clickable without any JS key handling. */
+a.card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+a.card:hover {
+  border-color: #b6bfcb;
+  background: #fbfcfe;
+}
+a.card .more {
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 600;
+  margin-top: 0.5rem;
+}
+
+/* ---------- evidence ---------- */
+
+/* Evidence answers "why did this fire", which is the whole reason a
+   correlation engine beats a finding list. It gets the most room on screen. */
+.evidence {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.evidence li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  background: #f7f9fc;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+.evidence .n {
+  flex: none;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.evidence--roomy li {
+  font-size: 1rem;
+  padding: 0.7rem 0.85rem;
+}
+
+/* ---------- attack path hops ---------- */
+
+.hops {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+.hop {
+  display: grid;
+  grid-template-columns: 1.75rem 1fr;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+.hop + .hop {
+  border-top: 1px dashed var(--line);
+}
+.hop .n {
+  grid-row: span 2;
+  width: 1.75rem;
+  height: 1.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--page);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hop .edge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  /* Grant targets can be a bare "*" or a full ARN; long values must wrap
+     inside the card rather than run past its edge. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hop-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.hop .verb {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--ink);
+  color: #ffffff;
+  padding: 0.05rem 0.4rem;
+  border-radius: 4px;
+}
+.hop .arrow {
+  color: var(--ink-soft);
+}
+.hop .actions {
+  margin-top: 0.15rem;
+}
+.hop .actions code {
+  background: #f0f2f6;
+  border-radius: 4px;
+  padding: 0.05rem 0.3rem;
+}
+.hop .raw {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.endpoints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  margin: 0.15rem 0 0;
+}
+
+/* ---------- ARNs ---------- */
+
+/* ARNs are long, unbreakable and mostly boilerplate. The identifying part is the
+   final segment, so the value is rendered as two spans: the `arn:aws:…:` prefix
+   shrinks away with an ellipsis, while the resource name keeps its space and
+   stays readable. The whole value is in the title attribute and in the
+   expansion.
+
+   The obvious `direction: rtl` ellipsis trick is deliberately not used: it
+   depends on the bidi algorithm choosing a paragraph direction, which reorders
+   punctuation at the string ends and silently clips the wrong side. Giving the
+   two halves explicit flex priorities is predictable at every width. */
+.arn {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 0.85em;
+}
+.arn .head,
+.arn .tail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Boilerplate prefix: first to give up width. It keeps just enough room to
+   render its own ellipsis, so a collapsed prefix still announces itself instead
+   of vanishing and making a truncated ARN look complete. */
+.arn .head {
+  flex: 0 1 auto;
+  min-width: 1.5ch;
+  color: var(--ink-soft);
+}
+/* Resource name: holds its width, never shrinks below the prefix. */
+.arn .tail {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+details.arn-full {
+  display: block;
+  min-width: 0;
+}
+details.arn-full > summary {
+  cursor: pointer;
+  list-style: none;
+  min-width: 0;
+  display: block;
+}
+details.arn-full > summary::-webkit-details-marker {
+  display: none;
+}
+details.arn-full > summary::marker {
+  content: '';
+}
+details.arn-full .full {
+  margin: 0.3rem 0 0;
+  padding: 0.35rem 0.5rem;
+  background: #f0f2f6;
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* ---------- tables ---------- */
+
+.tablewrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+}
+caption {
+  text-align: left;
+  color: var(--ink-soft);
+  padding: 0.5rem 0.6rem;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+th {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  background: #eef1f5;
+}
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Fixed layout with declared column shares: auto layout either shreds every
+   identifier one glyph per line or widens the page to fit unbreakable ARNs. */
+.findings {
+  table-layout: fixed;
+  min-width: 58rem;
+}
+.findings th:nth-child(1) {
+  width: 6.5rem;
+}
+.findings th:nth-child(2) {
+  width: 16%;
+}
+.findings th:nth-child(3) {
+  width: 24%;
+}
+.findings th:nth-child(4) {
+  width: 7rem;
+}
+.findings th:nth-child(5) {
+  width: 5rem;
+}
+.findings td code {
+  overflow-wrap: anywhere;
+}
+
+/* Sort control lives inside the header cell as a real button. */
+th button.sort {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+}
+th button.sort:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+th button.sort .caret {
+  font-size: 0.8em;
+}
+
+.title {
+  font-weight: 600;
+}
+.desc {
+  color: var(--ink-soft);
+}
+/* Inside the findings table the description is a scanning aid, not the payload.
+   A privilege-escalation description runs to roughly twenty lines in a column
+   this narrow, which made a single row taller than the viewport and hid the
+   other 75 findings below a wall of prose. Clamp it, and reveal the full text
+   when the row is hovered or focused so nothing becomes unreachable. */
+.findings .desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.findings tr:hover .desc,
+.findings tr:focus-within .desc {
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+/* Native privilege-escalation findings put a full ARN in the title, which wraps
+   to four lines in this column, and the id/first-seen line wraps to three. In a
+   76-row table that is most of the vertical space. Clamp both while scanning;
+   the row reveals them in full on hover or keyboard focus. */
+.findings .title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.findings .ids {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.findings tr:hover .title,
+.findings tr:focus-within .title {
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+.findings tr:hover .ids,
+.findings tr:focus-within .ids {
+  white-space: normal;
+  overflow: visible;
+}
+.ids {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  margin-top: 0.2rem;
+}
+.fix {
+  font-size: 0.8rem;
+  margin-top: 0.2rem;
+}
+
+/* ---------- scans table ---------- */
+
+.scans td,
+.scans th {
+  white-space: nowrap;
+}
+.scans td.wide {
+  white-space: normal;
+}
+.scans tr.active td {
+  background: #f2f6fd;
+}
+.scans .tick {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* ---------- forms & controls ---------- */
+
+label.field {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  padding-bottom: 0.35rem;
+}
+label.check input[type='checkbox'] {
+  accent-color: var(--ink);
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+/* ---------- header chips ---------- */
+
+/* Both indicators share one rail on the trailing edge. `margin-left: auto` is
+   on the rail, not the chips, so a second chip lands beside the first instead
+   of being pushed to the other side of the gap. */
+.topbar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+.topbar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+  max-width: 26rem;
+}
+.topbar-chip .k {
+  font-weight: 500;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar-chip.done {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* A trial with a week left is a warning; a trial that has ended has stopped
+   something the user was doing, which is the same weight as a failed scan. */
+.topbar-chip.trial {
+  border-color: var(--sev-high);
+  color: var(--sev-high);
+}
+.topbar-chip.failed,
+.topbar-chip.paused {
+  border-color: var(--sev-critical);
+  color: var(--sev-critical);
+}
+/* A pulsing dot is the only motion in the console, and it means exactly one
+   thing: work is still happening somewhere the user cannot see. */
+.topbar-chip .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: scan-pulse 1.4s ease-in-out infinite;
+}
+@keyframes scan-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .topbar-chip .dot {
+    animation: none;
+  }
+}
+
+/* ---------- settings ---------- */
+
+.settings-section {
+  margin-top: 1rem;
+}
+.settings-section h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.settings-section > .sub:first-of-type {
+  margin: 0.15rem 0 0.75rem;
+}
+
+.field-block {
+  margin-top: 0.9rem;
+}
+.field-label {
+  display: block;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+.field-block .sub {
+  margin: 0.2rem 0 0.5rem;
+}
+
+.path-list {
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.path-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.3rem 0.3rem 0.3rem 0.6rem;
+  background: var(--page);
+}
+
+.tool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.tool-list li {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  background: var(--page);
+}
+.tool-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.tool-detail {
+  display: block;
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  /* Provisioning errors carry offline install instructions across several
+     lines; collapsing them would hide the command the user needs. */
+  white-space: pre-wrap;
+}
+.tool-detail.error {
+  color: var(--sev-critical);
+}
+.pill.tool-ready {
+  background: var(--accent);
+  color: #ffffff;
+}
+.pill.tool-off-pin,
+.pill.tool-not-installed,
+.pill.tool-not-downloaded {
+  background: var(--panel);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+}
+.pill.tool-error {
+  background: var(--sev-critical);
+  color: #ffffff;
+}
+
+.save-bar {
+  margin-top: 1rem;
+  align-items: center;
+}
+.saved-note {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* Key/value facts, used by the license summary. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.6rem 1.25rem;
+  margin: 0 0 0.5rem;
+}
+.facts dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+.facts dd {
+  margin: 0.1rem 0 0;
+  font-size: 0.9rem;
+}
+select,
+input[type='text'],
+input[type='password'],
+input[type='search'] {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  min-width: 11rem;
+  max-width: 100%;
+}
+input[type='search'] {
+  min-width: 16rem;
+}
+
+button {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.35rem 0.8rem;
+}
+button:hover:not(:disabled) {
+  background: var(--page);
+}
+button:disabled {
+  cursor: not-allowed;
+  color: var(--ink-soft);
+  opacity: 0.65;
+}
+button.primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+button.primary:hover:not(:disabled) {
+  background: #232a34;
+}
+button.primary:disabled {
+  background: var(--ink-soft);
+  border-color: var(--ink-soft);
+  color: #e6e9ee;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  color: var(--ink-soft);
+}
+.chip[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+.chip .k {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.toolbar .grow {
+  flex: 1 1 16rem;
+}
+
+/* ---------- states ---------- */
+
+.empty {
+  color: var(--ink-soft);
+}
+.empty strong {
+  color: var(--ink);
+}
+
+.loading {
+  color: var(--ink-soft);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+/* Determinate-looking sweep, motion-safe. Never an infinite bare spinner with
+   no words next to it. */
+.loading .sweep {
+  width: 8rem;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.loading .sweep i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: var(--accent);
+  animation: sweep 1.1s ease-in-out infinite;
+}
+@keyframes sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading .sweep i {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+.errbox {
+  border: 1px solid var(--sev-critical);
+  border-left-width: 6px;
+  background: #fdecec;
+  border-radius: 10px;
+  padding: 0.9rem 1.1rem;
+}
+.errbox h3 {
+  margin: 0 0 0.2rem;
+}
+.errbox .what {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  margin-top: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.errbox .acts {
+  margin-top: 0.6rem;
+}
+
+/* ---------- progress log ---------- */
+
+.log {
+  margin: 0.6rem 0 0;
+  padding: 0.7rem 0.85rem;
+  background: #111621;
+  color: #dfe6f0;
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  max-height: 22rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log .line {
+  display: block;
+}
+.log .line::before {
+  content: '› ';
+  color: #7f8da3;
+}
+
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.stages li {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  color: var(--ink-soft);
+  background: var(--panel);
+}
+.stages li[data-state='done'] {
+  border-color: #1f6f4a;
+  color: #145536;
+}
+.stages li[data-state='active'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+@media (max-width: 640px) {
+  .nav {
+    width: 100%;
+    margin-left: 0;
+  }
+  main {
+    padding: 1rem 0.85rem 3rem;
+  }
+}
+
+/* ---------- ai accounts ---------- */
+
+/* The scope statement is not a configuration panel and must not read as one.
+   A left rule gives it the weight the attack-path cards get without borrowing
+   the amber of .banner, which would make a plain description of normal
+   behaviour look like a warning. */
+.ai-scope {
+  border-left: 6px solid var(--ink);
+}
+.ai-scope p + p {
+  margin-top: 0.6rem;
+}
+
+/* Prose here is read rather than scanned, so it keeps the 60rem measure .lede
+   uses instead of stretching to the full panel and losing the line. */
+.ai-scope p,
+.ai-notes,
+.ai-prose {
+  max-width: 60rem;
+}
+
+/* Notes under the form are separate statements, each with its own consequence.
+   Uniform gaps keep them from merging into one block of text, and .tool-detail
+   drops its own top margin so a warning is not spaced differently from the note
+   above it. */
+.ai-notes {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.7rem;
+}
+.ai-notes .tool-detail {
+  margin-top: 0;
+}
+
+/* Row actions sit at the trailing edge so the identifying part of the row —
+   name, model, tier — stays where the eye lands, instead of being shoved
+   sideways every time a label flips between Enable and Disable. */
+.ai-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+/* A tier is a capability gate, not a severity, so it takes the neutral outlined
+   pill rather than any of the severity colours. */
+.pill.ai-tier {
+  background: var(--panel);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+}
+/* A disabled account is the one row state worth interrupting for: it looks
+   configured and does nothing. Pinned rather than inherited from the .pill
+   default, which is the fallback for an unrecognised severity and not a
+   deliberate colour for this. */
+.pill.ai-off {
+  background: var(--sev-unknown);
+  color: #ffffff;
+}
+
+/* The other outcome of a test, next to the failure .tool-detail.error already
+   styles. Accent rather than green: this console has no green token, and
+   .saved-note already means "that worked" in accent. */
+.tool-detail.ai-ok {
+  color: var(--accent);
+}
+
+/* ---------- ai review ---------- */
+
+.ai-review {
+  margin-top: 1.25rem;
+}
+.ai-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.ai-review-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.ai-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.ai-note.error {
+  color: var(--sev-critical);
+}
+
+.ai-risks {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.ai-risks > li {
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  background: var(--page);
+}
+.ai-risk-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  /* Without this the severity pill, the title and the confidence run together
+     into one unreadable string. */
+  gap: 0.5rem;
+}
+.ai-risks p {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+}
+.ai-next {
+  color: var(--ink);
+}
+
+.ai-hypotheses {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+.ai-hypotheses h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.ai-hypotheses ul {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.ai-hypotheses p {
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.ai-notes {
+  margin: 0.75rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+/* ---------- ask osprey ---------- */
+
+/* The only floating control in the console, so it stays small and says what it
+   is with a shape rather than a colour of its own: it takes button.primary's
+   ink treatment, which is why nothing here restates a background or a hover. It
+   is a way into the scans already on screen, not a product tour. */
+.consult-bubble {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 15;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.consult-bubble svg {
+  display: block;
+}
+
+/* Below the header rather than over it: the panel can start a scan, and the
+   chip that reports that scan lives in the header. Above the bubble rather than
+   on top of it, so the control that opened the panel is still the control that
+   closes it. No shadow anywhere in this console, so separation from the page
+   comes from the ink border instead of elevation. */
+.consult {
+  position: fixed;
+  z-index: 15;
+  top: 4.75rem;
+  right: 1rem;
+  bottom: 4.6rem;
+  width: 23.75rem;
+  max-width: calc(100vw - 2rem);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--ink);
+  border-radius: 10px;
+  animation: consult-in 120ms ease-out;
+}
+@keyframes consult-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .consult {
+    animation: none;
+  }
+}
+
+.consult-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+}
+.consult-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+/* The provenance line is a fact about where the question goes, not a caption,
+   so it keeps its own measure and does not shrink below body-adjacent size. */
+.consult-head .sub {
+  font-size: 0.78rem;
+  margin-top: 0.15rem;
+}
+
+.consult-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.8rem;
+  display: grid;
+  align-content: start;
+  gap: 0.8rem;
+}
+.consult-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.consult-who {
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+/* Whitespace is preserved because the model's own line breaks are the only
+   structure a plain-text reply has; overflow-wrap keeps an unbroken resource
+   name from widening the panel. */
+.consult-text {
+  margin: 0.15rem 0 0;
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The user's own turn is boxed on the page tone, the same treatment .ai-risks
+   uses for a quoted block, rather than right-aligned into a chat bubble: this
+   is a console panel and reads top to bottom. */
+.consult-turn.user .consult-text {
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.4rem 0.55rem;
+}
+
+/* A line the console wrote about something that actually happened. Marked with
+   an accent rule so it is never mistaken for the model's prose. */
+.consult-note {
+  margin: 0;
+  padding-left: 0.6rem;
+  border-left: 3px solid var(--accent);
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.consult-steps {
+  margin-top: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+.consult-steps summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.consult-steps ul {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.consult-goto {
+  margin: 0.45rem 0 0;
+}
+.consult-goto .chip {
+  text-decoration: none;
+  color: var(--accent);
+  border-color: var(--accent);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.8rem;
+}
+
+/* The one place in this panel where pressing something changes the machine, so
+   it is boxed, states that nothing has happened yet, and never pre-selects: the
+   model may ask, only the user can act. */
+.consult-propose {
+  margin-top: 0.5rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink);
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  background: var(--page);
+}
+.consult-propose-label {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.consult-propose .sub {
+  font-size: 0.78rem;
+  margin-top: 0.2rem;
+}
+.consult-propose-acts {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.consult-compose {
+  border-top: 1px solid var(--line);
+  padding: 0.7rem 0.8rem;
+  display: grid;
+  gap: 0.45rem;
+}
+/* The console has no other textarea; these are the input rules above, with the
+   resize handle dropped because the panel owns its own height. */
+.consult-compose textarea {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  width: 100%;
+  resize: none;
+}
+.consult-compose-acts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.consult-compose-acts .sub {
+  font-size: 0.72rem;
+}
+.consult-retry {
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.78rem;
+}
+.consult-stopped {
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+}
+
+@media (max-width: 640px) {
+  /* A sheet, not a takeover: the view behind it stays visible and reachable,
+     and the header — where a scan started from here reports — is never covered. */
+  .consult {
+    top: auto;
+    left: 0.6rem;
+    right: 0.6rem;
+    width: auto;
+    max-width: none;
+    max-height: 68vh;
+  }
+}

@@ -1,0 +1,82 @@
+[
+  {
+    "metadata": {
+      "event_code": "s3_bucket_public_access",
+      "product": { "name": "Prowler", "vendor_name": "Prowler", "version": "5.14.0" }
+    },
+    "severity_id": 5,
+    "severity": "Critical",
+    "status_code": "FAIL",
+    "status": "New",
+    "status_detail": "Bucket acme-public-assets has public access enabled.",
+    "risk_details": "Anonymous principals can read every object in the bucket.",
+    "finding_info": {
+      "uid": "prowler-aws-s3_bucket_public_access-111122223333-us-east-1-acme-public-assets",
+      "title": "S3 bucket acme-public-assets is publicly accessible",
+      "desc": "Ensure S3 buckets block public access at the bucket level."
+    },
+    "resources": [
+      {
+        "uid": "arn:aws:s3:::acme-public-assets",
+        "name": "acme-public-assets",
+        "type": "AwsS3Bucket",
+        "region": "us-east-1"
+      }
+    ],
+    "cloud": {
+      "provider": "aws",
+      "region": "us-east-1",
+      "account": { "uid": "111122223333", "type": "AWS Account" }
+    },
+    "unmapped": { "check_id": "s3_bucket_public_access" }
+  },
+  {
+    "metadata": { "event_code": "iam_root_mfa_enabled" },
+    "severity_id": 1,
+    "severity": "Informational",
+    "status_code": "PASS",
+    "status": "New",
+    "status_detail": "Root account has MFA enabled.",
+    "finding_info": {
+      "uid": "prowler-aws-iam_root_mfa_enabled-111122223333-us-east-1-root",
+      "title": "Root account MFA is enabled",
+      "desc": "Ensure MFA is enabled for the root account."
+    },
+    "resources": [
+      {
+        "uid": "arn:aws:iam::111122223333:root",
+        "type": "AwsIamUser",
+        "region": "us-east-1"
+      }
+    ],
+    "cloud": { "provider": "aws", "region": "us-east-1" }
+  },
+  {
+    "metadata": { "event_code": "ec2_securitygroup_allow_ingress_from_internet_to_port_22" },
+    "severity_id": 99,
+    "severity": "high",
+    "status_code": "FAIL",
+    "status": "New",
+    "message": "Security group sg-0abc allows 0.0.0.0/0 on port 22.",
+    "finding_info": { "uid": "prowler-aws-sg-0abc", "title": "SSH open to the internet" },
+    "resources": [
+      {
+        "uid": "arn:aws:ec2:eu-west-1:111122223333:security-group/sg-0abc",
+        "type": "AwsEc2SecurityGroup",
+        "region": "eu-west-1"
+      }
+    ],
+    "cloud": { "provider": "aws", "region": "us-east-1" }
+  },
+  {
+    "metadata": { "event_code": "cloudtrail_multi_region_enabled" },
+    "severity_id": 0,
+    "severity": "Medium",
+    "status_code": "MANUAL",
+    "status": "New",
+    "status_detail": "Verify manually that a multi-region trail exists.",
+    "finding_info": { "uid": "prowler-aws-cloudtrail-manual", "title": "Multi-region CloudTrail" },
+    "resources": [],
+    "cloud": { "provider": "aws", "region": "us-east-2" }
+  }
+]

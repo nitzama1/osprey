@@ -1,0 +1,26 @@
+{
+  "name": "osprey-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local GUI for osprey. Builds into internal/web/dist for go:embed.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/audit-bundle.mjs",
+    "audit:privacy": "node scripts/audit-bundle.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.5",
+    "@vitejs/plugin-react": "^6.1.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.2"
+  }
+}

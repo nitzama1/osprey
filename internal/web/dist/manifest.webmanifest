@@ -1,0 +1,17 @@
+{
+  "name": "Osprey — cloud security console",
+  "short_name": "Osprey",
+  "description": "Privacy-first cloud security scanning that runs on your machine.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1218",
+  "theme_color": "#0d1218",
+  "categories": ["security", "developer", "utilities"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

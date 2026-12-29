@@ -1,0 +1,94 @@
+# Defaults for the osprey worker.
+#
+# The chart deploys two things, deliberately separate:
+#   - a Deployment running the CloudTrail poll loop (seconds per cycle)
+#   - a CronJob running the rescan (minutes per cycle)
+# Sharing one process would mean a slow rescan delaying every poll, and one
+# crash taking out both.
+
+# Resource naming. By default objects are <release>-osprey-worker; set
+# fullnameOverride to name them yourself.
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/nitzama1/osprey
+  # Pin a digest or a release tag in production. "latest" is a footgun in a
+  # component that reads your cloud.
+  tag: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# AWS access. IRSA is the recommended path: no static keys anywhere in the
+# cluster. Point the service account at the audit role `osprey onboard` created.
+aws:
+  region: ""
+  # Written into the service account as eks.amazonaws.com/role-arn.
+  roleArn: ""
+  # Fallback for clusters without IRSA: a Secret holding AWS_ACCESS_KEY_ID and
+  # AWS_SECRET_ACCESS_KEY. Leave empty when using IRSA.
+  credentialsSecret: ""
+
+# Where alerts go. Both are optional; with neither, the worker records scans and
+# tells nobody, which is a legitimate way to seed history.
+webhooks:
+  slack: ""
+  teams: ""
+  # A Secret you manage yourself, with keys slack and/or teams. Takes precedence
+  # over the plain values above, which land in the release manifest.
+  existingSecret: ""
+
+rescan:
+  enabled: true
+  # Every six hours, per docs/01-mvp-scope.md §2.
+  schedule: "0 */6 * * *"
+  # Deadline for one rescan pod. A pass that outruns this is killed and retried
+  # on the next schedule rather than overlapping with it.
+  activeDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # Extra `osprey worker --once` arguments, e.g. --with-prowler, --with-trivy.
+  extraArgs: []
+
+cloudtrail:
+  enabled: true
+  interval: 5m
+  lookback: 30m
+
+# Kubernetes misconfiguration scanning with `trivy k8s`. It needs the read-only
+# cluster role below and network access to fetch Trivy on first use.
+kubernetesScan:
+  enabled: false
+
+# The finding history the rescan diffs against. Without persistence every pass
+# is a fresh baseline and nothing is ever reported as new.
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+  # Mount an existing claim instead of creating one.
+  existingClaim: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+rbac:
+  # get/list/watch only, on core, apps and rbac. The worker has no writable verb
+  # anywhere; granting one would contradict what this chart is for.
+  create: true
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 1Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podAnnotations: {}
+podLabels: {}

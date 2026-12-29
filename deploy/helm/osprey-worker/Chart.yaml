@@ -1,0 +1,16 @@
+apiVersion: v2
+name: osprey-worker
+description: >-
+  Read-only, alert-only cloud security worker. Rescans an AWS account on a
+  schedule and alerts on new or resolved findings, and polls CloudTrail for a
+  fixed list of high-risk management events.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - security
+  - cspm
+  - aws
+  - cloudtrail
+sources:
+  - https://github.com/nitzama1/osprey

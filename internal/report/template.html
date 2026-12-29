@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Report.Tool}} security report {{if .Report.Target}}&mdash; {{.Report.Target}}{{end}}</title>
+<style>
+:root {
+  --ink: #14181f;
+  --ink-soft: #4a5461;
+  --line: #d7dce3;
+  --panel: #ffffff;
+  --page: #f4f6f9;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 2rem 1.25rem 4rem;
+  background: var(--page);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+main { max-width: 68rem; margin: 0 auto; }
+h1 { font-size: 1.6rem; margin: 0 0 0.35rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.15rem; margin: 0 0 0.75rem; }
+h3 { font-size: 1rem; margin: 0 0 0.35rem; }
+h4 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); margin: 0.9rem 0 0.25rem; }
+p { margin: 0.4rem 0; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.85em; overflow-wrap: break-word; }
+section { margin-top: 1.5rem; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem 1.25rem; }
+.sub { color: var(--ink-soft); margin: 0; }
+.lede { color: var(--ink-soft); margin: -0.35rem 0 0.9rem; }
+.count { font-weight: 400; color: var(--ink-soft); font-size: 0.85rem; }
+.meta { display: flex; flex-wrap: wrap; gap: 0 2rem; margin: 0.9rem 0 0; padding: 0; }
+.meta div { margin: 0.35rem 0; }
+.meta dt { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); }
+.meta dd { margin: 0; font-weight: 600; }
+
+/* Severity: colour is decoration, the uppercase word carries the meaning, so
+   the report stays readable in greyscale and for colour-blind readers. */
+.pill {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: #ffffff;
+  background: #5b6673;
+}
+.pill.sev-critical { background: #7c1010; }
+.pill.sev-high     { background: #ad3e05; }
+.pill.sev-medium   { background: #8a6106; }
+.pill.sev-low      { background: #1f4fa8; }
+.pill.sev-info     { background: #3f6b6f; }
+.pill.sev-unknown  { background: #5b6673; }
+
+.counts { display: flex; flex-wrap: wrap; gap: 0.6rem; list-style: none; margin: 0; padding: 0; }
+.counts li {
+  min-width: 6.5rem;
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  background: var(--panel);
+}
+.counts li.sev-critical { border-left-color: #7c1010; }
+.counts li.sev-high     { border-left-color: #ad3e05; }
+.counts li.sev-medium   { border-left-color: #8a6106; }
+.counts li.sev-low      { border-left-color: #1f4fa8; }
+.counts li.sev-info     { border-left-color: #3f6b6f; }
+.counts li.sev-unknown  { border-left-color: #5b6673; }
+.counts .n { display: block; font-size: 1.5rem; font-weight: 700; line-height: 1.1; }
+.counts .l { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; color: var(--ink-soft); }
+.total { color: var(--ink-soft); margin-top: 0.7rem; }
+
+.banner {
+  background: #fff6e5;
+  border: 1px solid #d79b1e;
+  border-left: 6px solid #d79b1e;
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+}
+.banner h2 { margin-bottom: 0.2rem; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  border-radius: 10px;
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 0.75rem;
+}
+.card.sev-critical { border-left-color: #7c1010; }
+.card.sev-high     { border-left-color: #ad3e05; }
+.card.sev-medium   { border-left-color: #8a6106; }
+.card.sev-low      { border-left-color: #1f4fa8; }
+.card.sev-info     { border-left-color: #3f6b6f; }
+.card.sev-unknown  { border-left-color: #5b6673; }
+.card ul, .card ol { margin: 0.2rem 0; padding-left: 1.2rem; }
+.card .rule { color: var(--ink-soft); font-size: 0.82rem; margin: 0; }
+.hop { color: var(--ink-soft); font-size: 0.9rem; }
+
+table { width: 100%; border-collapse: collapse; background: var(--panel); }
+caption { text-align: left; color: var(--ink-soft); padding-bottom: 0.4rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); }
+th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); background: #eef1f5; }
+/* Fixed layout with declared column shares: auto layout either shreds every
+   identifier one glyph per line or widens the page to fit unbreakable ARNs, and
+   the detail column is the one that must stay readable. min-width plus a
+   scrolling wrapper keeps the columns honest in a narrow window instead of
+   letting them collide. */
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.findings { table-layout: fixed; min-width: 52rem; }
+.findings th:nth-child(1) { width: 6rem; }
+.findings th:nth-child(2) { width: 16%; }
+.findings th:nth-child(3) { width: 22%; }
+.findings th:nth-child(4) { width: 8%; }
+.findings th:nth-child(5) { width: 8%; }
+/* ARNs and rule IDs carry no break opportunities; let them break anywhere
+   rather than escape their cell. */
+.findings td code { overflow-wrap: anywhere; }
+.title { font-weight: 600; }
+.desc { color: var(--ink-soft); }
+.ids { color: var(--ink-soft); font-size: 0.75rem; margin-top: 0.2rem; }
+.fix { font-size: 0.8rem; margin-top: 0.2rem; }
+pre { margin: 0.3rem 0 0; padding: 0.5rem 0.6rem; background: #f0f2f6; border-radius: 6px; overflow-x: auto; font-size: 0.78rem; white-space: pre-wrap; }
+
+.empty { color: var(--ink-soft); font-style: italic; }
+.clean { border-left: 6px solid #1f6f4a; }
+footer { max-width: 68rem; margin: 2.5rem auto 0; color: var(--ink-soft); font-size: 0.8rem; }
+
+@media print {
+  body { background: #ffffff; padding: 0; }
+  .panel, .card, table, .counts li, .tablewrap { border-color: #999999; }
+  /* Paper has no horizontal scrollbar, so let the table compress to the page. */
+  .findings { min-width: 0; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<header class="panel">
+  <h1>{{if .Report.Tool}}{{.Report.Tool}}{{else}}osprey{{end}} security report</h1>
+  <p class="sub">Correlated cloud security posture, generated locally.</p>
+  <dl class="meta">
+    <div><dt>Generated</dt><dd>{{fmtTime .Report.GeneratedAt}}</dd></div>
+    <div><dt>Tool version</dt><dd>{{or .Report.Version "—"}}</dd></div>
+    {{/* Rendered only when a producer knew it. An AWS scan records the account
+         id as its target, so Target below already names it; a permanent em dash
+         beside it would suggest osprey failed to determine something it never
+         asked for. */}}
+    {{with .Report.Account}}<div><dt>Account</dt><dd>{{.}}</dd></div>{{end}}
+    <div><dt>Target</dt><dd>{{or .Report.Target "—"}}</dd></div>
+    <div><dt>Scan status</dt><dd>{{if .Report.Partial}}Partial{{else}}Complete{{end}}</dd></div>
+  </dl>
+</header>
+
+{{if .Report.Partial}}
+<section class="banner" role="alert" aria-label="Partial scan warning">
+  <h2>Partial scan &mdash; these results are incomplete</h2>
+  <p>At least one scanner failed. Findings below cover only the work that completed, so absence of a finding is not evidence of a secure configuration.</p>
+  {{if .Report.Errors}}
+  <table>
+    <caption>Scanner failures</caption>
+    <thead><tr><th>Scanner</th><th>Stage</th><th>Error</th></tr></thead>
+    <tbody>
+    {{range .Report.Errors}}
+      <tr>
+        <td><code>{{or .Scanner "—"}}</code></td>
+        <td>{{or .Stage "—"}}</td>
+        <td>{{.Err}}{{with .Stderr}}<pre>{{.}}</pre>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</section>
+{{end}}
+
+{{if .Clean}}
+<section class="panel clean">
+  <h2>No findings</h2>
+  <p>This scan produced no findings, no toxic combinations and no privilege-escalation paths.
+  {{if .Report.Partial}}Read that together with the partial-scan warning above: parts of the scan did not run, so this is not a clean bill of health.{{else}}Re-run after any infrastructure change; posture is a moving target.{{end}}</p>
+</section>
+{{end}}
+
+<section>
+  <h2>Findings by severity</h2>
+  {{if .Summary.Counts}}
+  <ul class="counts">
+    {{range .Summary.Counts}}
+    <li class="sev-{{.Severity}}"><span class="n">{{.Count}}</span><span class="l">{{sevLabel .Severity}}</span></li>
+    {{end}}
+  </ul>
+  <p class="total">{{.Summary.Total}} finding{{if ne .Summary.Total 1}}s{{end}} in total.</p>
+  {{else}}
+  <div class="panel"><p class="empty">No findings to summarize.</p></div>
+  {{end}}
+</section>
+
+<section>
+  <h2>Toxic combinations <span class="count">{{len .Report.Combinations}}</span></h2>
+  <p class="lede">Signals that are tolerable alone and exploitable together. Fix these first.</p>
+  {{range .Report.Combinations}}
+  <article class="card sev-{{.Severity}}">
+    <h3><span class="pill sev-{{.Severity}}">{{sevLabel .Severity}}</span> {{.Title}}</h3>
+    <p class="rule"><code>{{.RuleID}}</code></p>
+    {{with .Description}}<p>{{.}}</p>{{end}}
+    {{if .Resources}}
+    <h4>Resources</h4>
+    <ul>{{range .Resources}}<li><code>{{.}}</code></li>{{end}}</ul>
+    {{end}}
+    {{if .Evidence}}
+    <h4>Evidence</h4>
+    <ul>{{range .Evidence}}<li>{{.}}</li>{{end}}</ul>
+    {{end}}
+    {{with .Remediation}}
+    <h4>Remediation</h4>
+    <p>{{.}}</p>
+    {{end}}
+  </article>
+  {{else}}
+  <div class="panel"><p class="empty">No toxic combinations matched this scan.</p></div>
+  {{end}}
+</section>
+
+<section>
+  <h2>Privilege-escalation paths <span class="count">{{len .Report.Paths}}</span></h2>
+  <p class="lede">Identity routes from a principal to privileges it was not granted directly.</p>
+  {{range .Report.Paths}}
+  <article class="card sev-{{.Severity}}">
+    <h3><span class="pill sev-{{.Severity}}">{{sevLabel .Severity}}</span> {{or .Technique .TechniqueID}}</h3>
+    <p class="rule"><code>{{.TechniqueID}}</code></p>
+    <p class="hop"><code>{{or .Principal "—"}}</code> &rarr; <code>{{or .Target "—"}}</code></p>
+    {{if .Steps}}
+    <h4>Steps</h4>
+    <ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+    {{end}}
+  </article>
+  {{else}}
+  <div class="panel"><p class="empty">No privilege-escalation paths found.</p></div>
+  {{end}}
+</section>
+
+<section>
+  <h2>All findings <span class="count">{{len .Report.Findings}}</span></h2>
+  {{if .Report.Findings}}
+  <div class="tablewrap">
+  <table class="findings">
+    <thead><tr><th>Severity</th><th>Rule</th><th>Resource</th><th>Region</th><th>Source</th><th>Detail</th></tr></thead>
+    <tbody>
+    {{range .Report.Findings}}
+      <tr>
+        <td><span class="pill sev-{{.Severity}}">{{sevLabel .Severity}}</span></td>
+        <td><code>{{.RuleID}}</code></td>
+        <td class="arn"><code>{{or .ResourceARN "—"}}</code>{{with .ResourceType}}<div class="ids">{{.}}</div>{{end}}</td>
+        <td>{{or .Region "—"}}</td>
+        <td>{{or .Source "—"}}</td>
+        <td>
+          <div class="title">{{.Title}}</div>
+          {{with .Description}}<div class="desc">{{.}}</div>{{end}}
+          {{with .RemediationTemplateID}}<div class="fix">Fix template: <code>{{.}}</code></div>{{end}}
+          <div class="ids">id {{.ID}} &middot; first seen {{fmtTime .FirstSeen}} &middot; last seen {{fmtTime .LastSeen}}</div>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <div class="panel"><p class="empty">This scan produced no findings.</p></div>
+  {{end}}
+</section>
+
+</main>
+<footer>
+  <p>Generated on this machine by {{if .Report.Tool}}{{.Report.Tool}}{{else}}osprey{{end}}. This file is self-contained: it loads no scripts, fonts or images, and makes no network requests when opened.</p>
+</footer>
+</body>
+</html>

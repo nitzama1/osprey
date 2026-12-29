@@ -1,0 +1,78 @@
+{{- if .Values.cloudtrail.enabled }}
+# The CloudTrail poll loop. It holds no history — every alert is derived from
+# the event window alone — so it runs on an emptyDir and leaves the persistent
+# claim to the rescan CronJob. That also keeps a single writer on the SQLite
+# file, which a ReadWriteOnce volume shared by two pods would not.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "osprey-worker.fullname" . }}-cloudtrail
+  labels:
+    {{- include "osprey-worker.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cloudtrail
+spec:
+  replicas: 1
+  # A second replica would double every alert, so a rollout replaces rather
+  # than overlaps.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "osprey-worker.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: cloudtrail
+  template:
+    metadata:
+      labels:
+        {{- include "osprey-worker.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: cloudtrail
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "osprey-worker.serviceAccountName" . }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+      containers:
+        - name: cloudtrail
+          image: {{ include "osprey-worker.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - worker
+            - --no-rescan
+            - --cloudtrail-interval={{ .Values.cloudtrail.interval }}
+            - --cloudtrail-lookback={{ .Values.cloudtrail.lookback }}
+            - --db=/data/osprey.db
+          env:
+            {{- include "osprey-worker.env" . | nindent 12 }}
+          securityContext:
+            {{- include "osprey-worker.securityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

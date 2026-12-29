@@ -1,0 +1,792 @@
+# Turn a tag into a GitHub release: the download set osprey-hq.com links to.
+#
+# Asset names carry no version, so the evergreen link works with no duplication:
+#   evergreen  https://github.com/nitzama1/osprey/releases/latest/download/osprey_macos_arm64.zip
+#   pinned     https://github.com/nitzama1/osprey/releases/download/v1.0.0/osprey_macos_arm64.zip
+# /releases/latest/download/ only redirects for a literal asset name, so a
+# version in the name would force the landing page to be edited every release.
+# The version is still in the tag, in `osprey version`, and in the top-level
+# directory inside each archive.
+#
+# ---------------------------------------------------------------------------
+# Secrets this workflow cannot run without
+# ---------------------------------------------------------------------------
+#
+# OSPREY_LICENSE_PUBLIC_KEY
+#   Standard-base64 Ed25519 public key, one line, no whitespace — the vendor
+#   half of the pair `scripts/licensekit keygen` writes to public.key. It is
+#   linked into every binary. A release built without it rejects every licence
+#   token ever issued, and does so silently from the customer's point of view,
+#   so preflight treats an empty or malformed value as fatal rather than as the
+#   warning a laptop build gets.
+#
+#     tr -d '\n' < ~/.osprey-vendor/public.key \
+#       | gh secret set OSPREY_LICENSE_PUBLIC_KEY --repo nitzama1/osprey
+#
+# ---------------------------------------------------------------------------
+# macOS code signing and notarization
+# ---------------------------------------------------------------------------
+#
+# Gatekeeper refuses to open anything it cannot trace back to an Apple-issued
+# Developer ID certificate, and tells the customer "Apple could not verify
+# Osprey.app is free of malware", offering Move to Trash as the friendliest
+# button on the dialog. An ad-hoc signature can never clear that bar, so the
+# six secrets below are the whole reason the macOS archives can be opened by
+# double-clicking. They are all-or-nothing: preflight fails the release when
+# some are set and others missing, because a half-configured signing setup
+# produces an archive that looks perfectly healthy in CI and is unopenable on
+# the customer's machine. With none of the six set, the release goes out with
+# ad-hoc signed macOS archives on purpose (no Developer ID exists yet), and the
+# release notes and the download page say so.
+#
+# MACOS_CERTIFICATE_P12
+#   Base64 of the "Developer ID Application" certificate exported from Keychain
+#   Access as a .p12. The export must contain the private key: in Keychain
+#   Access, expand the "Developer ID Application" item and export it *with* the
+#   key nested underneath it, not the certificate on its own. A
+#   certificate-only .p12 imports into the runner's keychain without a single
+#   complaint and then fails at codesign time with an error that mentions
+#   neither the key nor the export, which is a genuinely miserable afternoon.
+#
+#     security find-identity -v -p codesigning   # confirm the identity exists
+#     base64 -i DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_P12 --repo nitzama1/osprey
+#
+#   macOS base64 wraps at 76 columns, so that command stores a multi-line
+#   value. That is expected and harmless: base64 -d ignores the newlines, so
+#   preflight accepts them here and rejects them in every other secret.
+#
+# MACOS_CERTIFICATE_PASSWORD
+#   The password typed into Keychain Access when the .p12 above was exported.
+#   Not an Apple ID password, and not the login keychain password. Choose one
+#   without spaces: preflight rejects whitespace, because a value that picked
+#   up a stray space or a trailing newline in transit is indistinguishable from
+#   one that always had it.
+#
+#     gh secret set MACOS_CERTIFICATE_PASSWORD --repo nitzama1/osprey   # paste at prompt
+#
+# MACOS_SIGN_IDENTITY
+#   The identity codesign is asked for, copied verbatim out of the
+#   find-identity output above, e.g.
+#   `Developer ID Application: Your Name (AB12CD34EF)`. codesign also
+#   accepts the SHA-1 hash find-identity prints beside it, but store the full
+#   string: reading the name is the only way preflight can tell a Developer ID
+#   certificate from an "Apple Development" one, and only the former can be
+#   notarized. This is the one secret that legitimately contains spaces.
+#
+#     gh secret set MACOS_SIGN_IDENTITY --repo nitzama1/osprey   # paste at prompt
+#
+# MACOS_NOTARY_APPLE_ID
+#   The Apple ID email of the account holding the Developer Program
+#   membership. notarytool authenticates to Apple as that account.
+#
+#     gh secret set MACOS_NOTARY_APPLE_ID --repo nitzama1/osprey   # paste at prompt
+#
+# MACOS_NOTARY_PASSWORD
+#   An app-specific password, generated at appleid.apple.com under Sign-In and
+#   Security -> App-Specific Passwords, in the xxxx-xxxx-xxxx-xxxx form. The
+#   account's real password is rejected by notarytool outright, so this is not
+#   a place to save a step.
+#
+#     gh secret set MACOS_NOTARY_PASSWORD --repo nitzama1/osprey   # paste at prompt
+#
+# MACOS_NOTARY_TEAM_ID
+#   The ten-character Team ID — the same string that appears in parentheses at
+#   the end of the identity above, and on developer.apple.com/account under
+#   Membership details.
+#
+#     gh secret set MACOS_NOTARY_TEAM_ID --repo nitzama1/osprey   # paste at prompt
+#
+# All but one of these reaches its tool through the environment or a pipe rather
+# than as an argument, because argv is readable by every other process on the
+# machine: notarytool prompts for the app-specific password when --password is
+# absent and reads that prompt from a pipe, which is what build-desktop.sh does.
+# MACOS_CERTIFICATE_PASSWORD is the exception and it is not ours to fix.
+# `security import` calls its -P option insecure and offers exactly one
+# alternative, a GUI passphrase prompt, which on a runner with no window server
+# fails with "User canceled the operation". So that one value is passed as an
+# argument to that one command, on a machine GitHub destroys when the job ends,
+# and the decoded .p12 is deleted the moment the import returns.
+#
+# ---------------------------------------------------------------------------
+# Why tags only
+# ---------------------------------------------------------------------------
+#
+# The matrix uses macOS runners, which bill at 10x the Linux rate on this plan.
+# A per-push job would burn the monthly allowance in a week, so pushes to a
+# branch are handled by ci.yml (Linux only) and this workflow runs on a tag or
+# on an explicit dispatch.
+
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and publish, e.g. v1.0.0'
+        required: true
+        type: string
+
+# Read-only everywhere except the publish job, which creates the release and
+# runs no code from the tree.
+permissions:
+  contents: read
+
+# Re-running a tag supersedes the previous attempt rather than racing it to the
+# same set of asset names.
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Everything expensive depends on this job, so every reason the release cannot
+  # possibly succeed is checked here, on one Linux runner, before a macOS minute
+  # is spent.
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      # 'true' when all six macOS signing secrets are set, 'false' when none is.
+      # Any other mix fails preflight, so this is never a guess.
+      macos_signed: ${{ steps.macos.outputs.signed }}
+    steps:
+      - name: Resolve the tag and the display version
+        id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-$REF_TAG}"
+          case "$TAG" in
+          v[0-9]*) ;;
+          *)
+            echo "::error::tag '$TAG' does not look like a version tag (expected v1.2.3)"
+            exit 1
+            ;;
+          esac
+          # The tag is passed to the build verbatim, v included, because it also
+          # becomes what `osprey version` prints. The bare number is only for
+          # human-facing text: the release title.
+          echo "tag=$TAG" >>"$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+          echo "releasing $TAG"
+
+      - name: Require the licence public key
+        env:
+          OSPREY_LICENSE_PUBLIC_KEY: ${{ secrets.OSPREY_LICENSE_PUBLIC_KEY }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OSPREY_LICENSE_PUBLIC_KEY:-}" ]; then
+            echo "::error::secret OSPREY_LICENSE_PUBLIC_KEY is not set."
+            echo "::error::A release built without it cannot verify a licence token, so every"
+            echo "::error::paying customer would be rejected by the build you just shipped."
+            echo "::error::Set it with: tr -d '\\n' < ~/.osprey-vendor/public.key | gh secret set OSPREY_LICENSE_PUBLIC_KEY --repo $REPO"
+            exit 1
+          fi
+          # A key stored with a trailing newline or a stray space is worse than a
+          # missing one: it gets spliced into -ldflags, and the damage surfaces
+          # months later as "my licence key does not work". The value itself is
+          # never echoed.
+          case "$OSPREY_LICENSE_PUBLIC_KEY" in
+          *[[:space:]]*)
+            echo "::error::OSPREY_LICENSE_PUBLIC_KEY contains whitespace; store it as a single line"
+            echo "::error::(tr -d '\\n' < public.key | gh secret set ...)"
+            exit 1
+            ;;
+          esac
+          bytes="$(printf '%s' "$OSPREY_LICENSE_PUBLIC_KEY" | base64 -d 2>/dev/null | wc -c | tr -d ' ')"
+          if [ "$bytes" != "32" ]; then
+            echo "::error::OSPREY_LICENSE_PUBLIC_KEY is not a base64 Ed25519 public key"
+            echo "::error::(decoded to $bytes bytes, expected 32)"
+            exit 1
+          fi
+          echo "licence public key present and well formed"
+
+      - name: Require the macOS signing and notarization inputs
+        id: macos
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # These are checked on this Linux runner rather than on the macOS legs
+          # that consume them, for the same reason as everything else in this
+          # job: build-desktop.sh does refuse to build a RELEASE=1 darwin bundle
+          # without them, but by the time it gets the chance the matrix has
+          # already paid for a checkout, a Go toolchain, a console download and
+          # a cgo link on a runner billed at 10x the Linux rate — twice, once
+          # per architecture. Every mistake that is visible without a keychain
+          # is therefore caught here, in seconds, for free.
+          #
+          # No value is ever echoed. Each error names the secret and the command
+          # that fixes it, which is all a reader needs and all they may see.
+          missing=0
+          absent=0
+          require() {
+            # $1 is the secret's name and $2 the command that sets it. The value
+            # is read out of the environment by name so that it never lands in
+            # argv, which any other process on this runner can read.
+            eval "value=\"\${$1:-}\""
+            if [ -z "$value" ]; then
+              echo "::error::secret $1 is not set."
+              echo "::error::Set it with: $2"
+              missing=1
+              absent=$((absent + 1))
+            fi
+          }
+          # All six absent is a deliberate state, not a misconfiguration: no
+          # Developer ID exists yet, and the macOS archives ship ad-hoc signed
+          # rather than not at all. It is announced here, carried to the build
+          # and the release notes as macos_signed=false, and needs nothing else.
+          # Some-but-not-all is still fatal below, because that is a signing
+          # setup half done, and it would build the same unsigned archive while
+          # whoever set the other secrets believes it is notarized.
+          if [ -z "$MACOS_CERTIFICATE_P12$MACOS_CERTIFICATE_PASSWORD$MACOS_SIGN_IDENTITY$MACOS_NOTARY_APPLE_ID$MACOS_NOTARY_PASSWORD$MACOS_NOTARY_TEAM_ID" ]; then
+            echo "::warning::No macOS signing secrets are set: the macOS archives will be ad-hoc signed and not notarized, and Gatekeeper will stop a browser download of them until the user allows it in System Settings."
+            echo "signed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          require MACOS_CERTIFICATE_P12 \
+            "base64 -i DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_P12 --repo $REPO"
+          require MACOS_CERTIFICATE_PASSWORD \
+            "gh secret set MACOS_CERTIFICATE_PASSWORD --repo $REPO   # paste at prompt"
+          require MACOS_SIGN_IDENTITY \
+            "gh secret set MACOS_SIGN_IDENTITY --repo $REPO   # paste at prompt"
+          require MACOS_NOTARY_APPLE_ID \
+            "gh secret set MACOS_NOTARY_APPLE_ID --repo $REPO   # paste at prompt"
+          require MACOS_NOTARY_PASSWORD \
+            "gh secret set MACOS_NOTARY_PASSWORD --repo $REPO   # paste at prompt"
+          require MACOS_NOTARY_TEAM_ID \
+            "gh secret set MACOS_NOTARY_TEAM_ID --repo $REPO   # paste at prompt"
+          if [ "$missing" != 0 ]; then
+            echo "::error::$absent of the six macOS signing secrets are missing and the rest are set."
+            echo "::error::Set all six for a Developer ID signed and notarized release, or remove"
+            echo "::error::all six to ship ad-hoc signed macOS archives on purpose. The comment"
+            echo "::error::block at the top of .github/workflows/release.yml explains each one."
+            exit 1
+          fi
+
+          # A truncated or re-encoded paste is by far the most common way this
+          # secret goes wrong, and on the mac runner it surfaces as `security
+          # import` complaining about the file format rather than about the
+          # paste. A real Developer ID .p12 is a few kilobytes, so anything
+          # under 1000 bytes did not survive the trip. Newlines are stripped
+          # before the character check because macOS base64 wraps at 76 columns
+          # and the documented export recipe therefore stores a wrapped value.
+          p12_flat="$(printf '%s' "$MACOS_CERTIFICATE_P12" | tr -d '\n\r')"
+          case "$p12_flat" in
+          *[[:space:]]*)
+            echo "::error::MACOS_CERTIFICATE_P12 contains spaces or tabs, so it is not the"
+            echo "::error::output of base64. Re-export it with:"
+            echo "::error::base64 -i DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_P12 --repo $REPO"
+            exit 1
+            ;;
+          esac
+          bytes="$(printf '%s' "$p12_flat" | base64 -d 2>/dev/null | wc -c | tr -d ' ' || true)"
+          if [ "${bytes:-0}" -le 1000 ]; then
+            echo "::error::MACOS_CERTIFICATE_P12 does not decode to a plausible .p12"
+            echo "::error::(decoded to ${bytes:-0} bytes; a Developer ID export is several thousand)"
+            echo "::error::Re-export it with:"
+            echo "::error::base64 -i DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_P12 --repo $REPO"
+            exit 1
+          fi
+
+          # Only a Developer ID Application certificate can be notarized. An
+          # "Apple Development" or "Mac Developer" identity signs happily on a
+          # laptop and is then rejected by Apple's service, and that rejection
+          # arrives at the far end of a full macOS build plus a notarytool round
+          # trip. The prefix is cheap to check and rules the mistake out here.
+          case "$MACOS_SIGN_IDENTITY" in
+          "Developer ID Application:"*) ;;
+          *)
+            echo "::error::MACOS_SIGN_IDENTITY must start with 'Developer ID Application:'"
+            echo "::error::An Apple Development or Mac Developer identity cannot be notarized,"
+            echo "::error::however well it signs locally. Copy the identity verbatim from:"
+            echo "::error::security find-identity -v -p codesigning"
+            echo "::error::codesign also accepts the 40-character SHA-1 printed beside that"
+            echo "::error::name, and build-desktop.sh takes one; a release stores the name,"
+            echo "::error::because this Linux runner has no keychain to resolve a hash in and"
+            echo "::error::would wave an Apple Development certificate straight through."
+            exit 1
+            ;;
+          esac
+
+          # Team IDs are exactly ten alphanumeric characters. The usual error is
+          # pasting the whole "Name (AB12CD34EF)" fragment, or an Apple ID, and
+          # notarytool's reply to either is an authentication failure that says
+          # nothing about which of the three notary values was wrong.
+          if [ "${#MACOS_NOTARY_TEAM_ID}" != 10 ]; then
+            echo "::error::MACOS_NOTARY_TEAM_ID must be exactly 10 characters"
+            echo "::error::(got ${#MACOS_NOTARY_TEAM_ID}; it is the string in parentheses at the"
+            echo "::error::end of MACOS_SIGN_IDENTITY, with no parentheses and no name)"
+            exit 1
+          fi
+          case "$MACOS_NOTARY_TEAM_ID" in
+          *[!0-9A-Za-z]*)
+            echo "::error::MACOS_NOTARY_TEAM_ID must be alphanumeric; it contains something else"
+            echo "::error::(likely a parenthesis or a space carried over from the identity)"
+            exit 1
+            ;;
+          esac
+
+          # Everything except the identity is a single opaque token, so any
+          # whitespace in one is transit damage — a trailing newline from a cat,
+          # or a space picked up in a copy. Spliced into a codesign or notarytool
+          # invocation it fails in a way that names neither the secret nor the
+          # whitespace. MACOS_SIGN_IDENTITY is excluded because a certificate
+          # common name genuinely contains spaces, and MACOS_CERTIFICATE_P12 was
+          # already checked above with its wrapping newlines allowed for.
+          for name in \
+            MACOS_CERTIFICATE_PASSWORD \
+            MACOS_NOTARY_APPLE_ID \
+            MACOS_NOTARY_PASSWORD \
+            MACOS_NOTARY_TEAM_ID; do
+            eval "value=\"\${$name:-}\""
+            case "$value" in
+            *[[:space:]]*)
+              echo "::error::$name contains whitespace or a newline; store it as a single line"
+              echo "::error::with no leading or trailing space (gh secret set $name --repo $REPO)"
+              exit 1
+              ;;
+            esac
+          done
+          echo "macOS signing and notarization inputs present and well formed"
+          echo "signed=true" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.resolve.outputs.tag }}
+
+      - name: Check the packaging entry point exists at this tag
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/build-desktop.sh ]; then
+            echo "::error::scripts/build-desktop.sh is missing at ${{ steps.resolve.outputs.tag }}; every build job calls it"
+            exit 1
+          fi
+
+  # One console build for the whole release. Every runner downloading the same
+  # bundle is what makes the embedded UI byte-identical across platforms; five
+  # runners each running vite would give five subtly different bundles under one
+  # version number.
+  console:
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the console
+        working-directory: web
+        run: |
+          set -euo pipefail
+          npm ci
+          # npm run build is tsc --noEmit, then vite build into
+          # internal/web/dist, then scripts/audit-bundle.mjs, which fails the
+          # build if the bundle references anything off-origin. That audit is the
+          # whole privacy claim, so it runs here and is never skipped.
+          npm run build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: console-dist
+          path: internal/web/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # Targets with no native desktop build. modernc.org/sqlite is pure Go, so the
+  # CLI cross-compiles from this one Linux runner; osprey-desktop cannot, because
+  # webview_go needs cgo and there is no arm64 Linux runner on this plan.
+  cli:
+    needs: [preflight, console]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      # The committed internal/web/dist is discarded rather than merged over:
+      # leaving a stale asset behind would embed a file the console job never
+      # produced, which is the opposite of the reason that job exists.
+      - name: Drop the committed console bundle
+        run: rm -rf internal/web/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: console-dist
+          path: internal/web/dist
+
+      - name: Package the CLI-only targets
+        env:
+          VERSION: ${{ needs.preflight.outputs.tag }}
+          OSPREY_LICENSE_PUBLIC_KEY: ${{ secrets.OSPREY_LICENSE_PUBLIC_KEY }}
+          # RELEASE=1 turns build-desktop.sh's missing-key warning into a
+          # failure, and rejects a git-describe fallback version.
+          RELEASE: '1'
+          # Nothing in this job may need a C toolchain. build-desktop.sh pins
+          # this per binary too; here it is an assertion about the whole job.
+          CGO_ENABLED: '0'
+        run: bash scripts/build-desktop.sh --cli-only linux/arm64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux_arm64
+          path: build/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    needs: [preflight, console]
+    # One platform failing to link must not discard the other three: their
+    # archives stay downloadable from the run for diagnosis, and publish still
+    # refuses to create a partial release because it checks every expected asset.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The two macOS legs are the same OS release, differing only in
+          # architecture, so the two bundles are built against one SDK and one
+          # Xcode. macos-13 no longer exists: it was retired in December 2025,
+          # and macos-15-intel is the last x86_64 macOS image GitHub will offer
+          # (supported to August 2027), after which the Intel archive stops
+          # being producible here at all.
+          - id: macos_arm64
+            runner: macos-15
+          - id: macos_amd64
+            runner: macos-15-intel
+          - id: linux_amd64
+            runner: ubuntu-latest
+          - id: windows_amd64
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        # Git Bash on the Windows runner, so build-desktop.sh is invoked
+        # identically everywhere; its MINGW* case handles that uname -s.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Install the GTK and WebKit headers webview_go links against
+        if: matrix.id == 'linux_amd64'
+        run: |
+          set -euo pipefail
+          # webview_go declares `#cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.0`.
+          # Both -dev packages are required by name; omitting one fails at
+          # compile or link time with an error that names a header or a symbol
+          # and never a package, so they are pinned here explicitly:
+          #   libgtk-3-dev          -> gtk/gtk.h,        gtk+-3.0.pc
+          #   libwebkit2gtk-4.1-dev -> webkit2/webkit2.h, webkit2gtk-4.1.pc
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
+          # Ubuntu 24.04 removed the webkit2gtk-4.0 packages outright; only 4.1
+          # exists, and it is the same C API over libsoup3. webview_go still asks
+          # pkg-config for the 4.0 name, so a one-line .pc forwarding to 4.1 is
+          # what bridges them. Patching the cgo directive would mean patching a
+          # dependency; building against a backported 4.0 would produce a binary
+          # needing libwebkit2gtk-4.0-37, which nobody on 24.04 or later can
+          # install. Consequence to know about: osprey-desktop then carries this
+          # runner's glibc floor. Only the window does — the CLI is built
+          # CGO_ENABLED=0 and static, so it runs anywhere.
+          mkdir -p "$RUNNER_TEMP/pkgconfig"
+          cat >"$RUNNER_TEMP/pkgconfig/webkit2gtk-4.0.pc" <<'PC'
+          Name: webkit2gtk-4.0
+          Description: compatibility shim forwarding to webkit2gtk-4.1
+          Version: 4.1
+          Requires: webkit2gtk-4.1
+          PC
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >>"$GITHUB_ENV"
+
+      - name: Drop the committed console bundle
+        run: rm -rf internal/web/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: console-dist
+          path: internal/web/dist
+
+      # The next two steps bracket the build with a throwaway signing keychain.
+      # build-desktop.sh deliberately does not create or unlock one: on a laptop
+      # the identity is already in the login keychain, and a disposable keychain
+      # is a property of this runner rather than of the build.
+      - name: Import the Developer ID signing identity
+        if: startsWith(matrix.id, 'macos') && needs.preflight.outputs.macos_signed == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # A dedicated keychain under $RUNNER_TEMP rather than the runner's
+          # login keychain, so the teardown step can delete one file and be
+          # certain the private key went with it.
+          KEYCHAIN="$RUNNER_TEMP/osprey-signing.keychain-db"
+          # Generated per run and never stored anywhere. This keychain lives for
+          # the length of one job, so its password only has to be unguessable
+          # for that long; a literal here would be a checked-in credential
+          # guarding a checked-in credential.
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 32)"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          # -lut 21600 is "lock when the machine sleeps, and after six hours of
+          # idling". Without an explicit timeout the keychain can relock partway
+          # through the job, and codesign then fails on a locked keychain rather
+          # than on anything to do with the code.
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          # The secret is base64 because a .p12 is binary. macOS base64 wraps
+          # its output at 76 columns and base64 -d ignores those newlines, so
+          # the export recipe documented at the top of this file round-trips
+          # byte for byte.
+          CERT="$RUNNER_TEMP/cert.p12"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 -d >"$CERT"
+          # -T /usr/bin/codesign whitelists exactly one binary to use the key,
+          # and -x marks the key non-extractable, so nothing later in this job
+          # can copy it back out of the keychain.
+          security import "$CERT" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -x
+          # The decoded key exists on disk for as few lines as possible; from
+          # here on the only copy is inside the keychain.
+          rm -f "$CERT"
+
+          # This is the line that decides whether signing takes ten seconds or
+          # never finishes. Without a partition list, the first codesign call
+          # asks the window server for permission to use the key; there is no
+          # window server on a runner to answer the prompt, so the job hangs
+          # until the job timeout kills it, with nothing in the log to say why.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # -s replaces the whole user search list, so the current list is read
+          # back and passed along after the new keychain. Prepending this way
+          # keeps the login keychain resolvable; replacing the list outright
+          # makes unrelated tooling start failing to find certificates. The
+          # substitution is unquoted on purpose: each path has to become its own
+          # argument, and tr strips the quotes security prints around them.
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+          # Proof the identity is usable, before the expensive part of the job.
+          # find-identity exits 0 even when it finds nothing at all, so its
+          # output is what has to be inspected — and it is captured rather than
+          # piped to grep, because grep -q closing the pipe early would make
+          # pipefail report a signal as a missing identity.
+          identities="$(security find-identity -v -p codesigning "$KEYCHAIN" || true)"
+          case "$identities" in
+          *"Developer ID Application"*) ;;
+          *)
+            echo "::error::no Developer ID Application identity in the imported keychain"
+            echo "::error::The usual cause is a .p12 exported without its private key: in"
+            echo "::error::Keychain Access, export the 'Developer ID Application' item together"
+            echo "::error::with the key nested underneath it, then re-set MACOS_CERTIFICATE_P12."
+            echo "::error::A wrong MACOS_CERTIFICATE_PASSWORD looks the same from here."
+            exit 1
+            ;;
+          esac
+
+          # The teardown step runs in a fresh shell, so the path it has to
+          # delete is handed over through the environment file. The password
+          # deliberately is not: nothing after this point needs it.
+          echo "KEYCHAIN=$KEYCHAIN" >>"$GITHUB_ENV"
+          echo "imported a Developer ID identity into a throwaway keychain"
+
+      - name: Package for this platform
+        env:
+          VERSION: ${{ needs.preflight.outputs.tag }}
+          OSPREY_LICENSE_PUBLIC_KEY: ${{ secrets.OSPREY_LICENSE_PUBLIC_KEY }}
+          RELEASE: '1'
+          # The signing and notarization contract. build-desktop.sh only reads
+          # these when uname -s says Darwin, so they are inert on the Linux and
+          # Windows legs and there is deliberately no `if` gating them: a
+          # conditional env block here would be a second, silently drifting copy
+          # of the script's own idea of which platform needs what. Please do not
+          # add one. With RELEASE=1 the script refuses to build a darwin bundle
+          # if the identity or any notary value is missing, which is the same
+          # rule preflight already enforced against the secret store.
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          # The one exception to "no conditional env": build-desktop.sh cannot
+          # tell "no Developer ID exists yet" from "the secrets failed to
+          # arrive", so preflight, which can, says which it is. Inert off Darwin.
+          MACOS_UNSIGNED: ${{ needs.preflight.outputs.macos_signed == 'true' && '0' || '1' }}
+        # No target argument: build-desktop.sh reads uname -s for the platform
+        # and go env GOARCH for the architecture, which is how macos-15 becomes
+        # macos_arm64 and macos-15-intel becomes macos_amd64 without this file
+        # needing to know either.
+        #
+        # On the macOS legs this step also blocks on `xcrun notarytool submit
+        # --wait`, which is Apple's service and not ours: one to five minutes is
+        # normal and a bad day is longer. The two macOS legs submit at the same
+        # time, so that wait costs one submission in wall-clock terms rather
+        # than two, and it is why this job now finishes minutes rather than
+        # seconds after its Linux sibling.
+        run: bash scripts/build-desktop.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          # Per-leg names: upload-artifact v4 no longer merges same-named
+          # uploads, and publish keeps each leg in its own directory so two
+          # runners' checksums.txt cannot overwrite each other.
+          name: release-${{ matrix.id }}
+          path: build/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+      # A failed build must not leave a Developer ID private key sitting on a
+      # runner. GitHub destroys its hosted runners after the job, but that is
+      # their guarantee rather than ours, and this job is one `runs-on` edit
+      # away from a self-hosted machine where the keychain would simply persist.
+      # Hence always(): the failure path is the interesting one.
+      - name: Remove the signing keychain
+        if: always() && startsWith(matrix.id, 'macos')
+        run: |
+          set -euo pipefail
+          # KEYCHAIN arrives through $GITHUB_ENV and is unset when the import
+          # step failed before writing it, so both the variable and the file it
+          # names are treated as optional. Deleting a keychain also drops it
+          # from the search list, so no separate list-keychains repair is needed.
+          if [ -n "${KEYCHAIN:-}" ]; then
+            security delete-keychain "$KEYCHAIN" || true
+          fi
+          # Belt and braces: the import step removes this itself, but a failure
+          # between the decode and that rm would leave the key readable here.
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "signing keychain and decoded certificate removed"
+
+  publish:
+    needs: [preflight, cli, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: artifacts
+
+      - name: Collect the archives and merge the checksum files
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find artifacts -type f \( -name '*.zip' -o -name '*.tar.gz' \) \
+            -exec mv {} dist/ \;
+
+          # Each runner hashed the archive it had just written. Concatenating
+          # those lines gives a checksums.txt produced where the bytes were,
+          # rather than one this job invented from whatever it downloaded.
+          #
+          # Deduplicated on the whole line, then ordered by filename: dropping
+          # duplicates by name instead would silently discard a real conflict,
+          # and the default hash order would shuffle the file and the release
+          # notes table into a different sequence every release.
+          cat artifacts/*/checksums.txt | sort -u | sort -k2,2 >dist/checksums.txt
+
+          missing=0
+          for name in \
+            osprey_macos_arm64.zip \
+            osprey_macos_amd64.zip \
+            osprey_linux_amd64.tar.gz \
+            osprey_linux_arm64.tar.gz \
+            osprey_windows_amd64.zip; do
+            if [ ! -f "dist/$name" ]; then
+              echo "::error::$name was not produced by any build job"
+              missing=1
+            elif ! grep -q " $name\$" dist/checksums.txt; then
+              echo "::error::$name has no line in the merged checksums.txt"
+              missing=1
+            fi
+          done
+          # A partial download set is not a release: half the landing page
+          # pointing at a 404 is worse than the tag having no release yet.
+          [ "$missing" = 0 ]
+
+          # Prove the merged file is the truth about the bytes about to be
+          # published, and not merely plausible text.
+          (cd dist && sha256sum -c checksums.txt)
+          ls -l dist
+
+      - name: Write the release notes
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          MACOS_SIGNED: ${{ needs.preflight.outputs.macos_signed }}
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/nitzama1/osprey/releases/download/$TAG"
+          {
+            echo "## osprey $VERSION"
+            echo
+            echo "| Platform | Download | SHA-256 |"
+            echo "|---|---|---|"
+            while read -r sum name; do
+              case "$name" in
+              *macos_arm64*) label='macOS, Apple silicon' ;;
+              *macos_amd64*) label='macOS, Intel' ;;
+              *linux_amd64*) label='Linux x86-64 — CLI and desktop window' ;;
+              *linux_arm64*) label='Linux arm64 — CLI only' ;;
+              *windows_amd64*) label='Windows x86-64' ;;
+              *) label="$name" ;;
+              esac
+              echo "| $label | [\`$name\`]($BASE/$name) | \`$sum\` |"
+            done <dist/checksums.txt
+            echo
+            echo "Download \`checksums.txt\` alongside an archive and verify it with \`sha256sum -c checksums.txt\`."
+            if [ "$MACOS_SIGNED" != true ]; then
+              # The page says so above the downloads; the notes say it again
+              # because a release page is reached without the landing page.
+              echo
+              echo "The macOS app is not Developer ID signed or notarized in this release. macOS blocks the first launch: open System Settings → Privacy & Security and click **Open Anyway**. The \`osprey\` CLI installed by \`install.sh\` is unaffected."
+            fi
+          } >notes.md
+          cat notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            # workflow_dispatch exists to re-cut a release without moving the
+            # tag, so replacing assets in place has to work rather than error.
+            echo "release $TAG already exists; replacing its assets and notes"
+            gh release edit "$TAG" --repo "$REPO" \
+              --title "osprey $VERSION" --notes-file notes.md
+            gh release upload "$TAG" --repo "$REPO" --clobber dist/*
+          else
+            gh release create "$TAG" --repo "$REPO" \
+              --title "osprey $VERSION" --notes-file notes.md \
+              dist/*
+          fi
+          echo "published https://github.com/$REPO/releases/tag/$TAG"

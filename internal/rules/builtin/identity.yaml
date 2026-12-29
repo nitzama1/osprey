@@ -1,0 +1,165 @@
+# Combinations anchored on a principal: who can become whom, and what that
+# reach is worth once the audit trail or the second factor is missing.
+rules:
+  - id: toxic/anonymous-trust-with-admin-grant
+    title: Role trusts an unconstrained principal and holds an unrestricted grant
+    severity: critical
+    description: >-
+      This role's trust policy names an unconstrained principal, and the role
+      itself is allowed every action on every resource. Any AWS principal
+      anywhere — any account, any user — can assume it and administer the
+      account. This is the single most damaging IAM misconfiguration and it is
+      usually the residue of a debugging session.
+    remediation: >-
+      Replace the unconstrained principal in the trust policy with the specific
+      account or role ARNs that must assume the role, and add an external-ID
+      condition for third parties. Then narrow the role's own policy from the
+      wildcard to the actions it performs. Treat the account as potentially
+      compromised and review CloudTrail for AssumeRole calls against this role.
+    match:
+      anchor:
+        kinds: [principal]
+      edges:
+        - kind: trusts
+          direction: out
+          attrs:
+            anonymous: "true"
+      grants:
+        - actions: ["*"]
+          wildcard_resource: true
+
+  - id: toxic/cross-account-trust-with-passrole
+    title: Role assumable from another account can pass any role
+    severity: high
+    description: >-
+      A principal in a different account can assume this role, and the role may
+      pass any role in this account. The trust boundary you think you set —
+      "that vendor can only do X" — does not hold: the external principal can
+      hand any role in the account to a service it controls and inherit those
+      permissions.
+    remediation: >-
+      Scope iam:PassRole to the exact role ARNs the cross-account workflow
+      requires, and confirm the trust policy carries an external ID or source
+      identity condition so a leaked account ID alone is not enough to assume
+      the role.
+    match:
+      anchor:
+        kinds: [principal]
+      edges:
+        - kind: trusts
+          direction: out
+          attrs:
+            external: "true"
+      grants:
+        - actions: ["iam:PassRole"]
+          wildcard_resource: true
+
+  - id: toxic/long-lived-keys-without-mfa-and-escalation-path
+    title: User with active access keys, no MFA, and a privilege-escalation path
+    severity: critical
+    description: >-
+      This user has long-lived access keys, no second factor, and a known
+      privilege-escalation technique available to it. Long-lived keys leak —
+      into git history, CI logs, laptop backups — and without MFA the key alone
+      is the whole credential. The escalation path means the leak is not
+      bounded by the user's assigned permissions.
+    remediation: >-
+      Remove the escalating permission first, since that bounds the damage of a
+      leak. Then enforce MFA and migrate the workflow off long-lived keys to
+      short-lived credentials (IAM Identity Center for humans, roles for
+      workloads), and delete the keys once nothing uses them.
+    match:
+      anchor:
+        kinds: [principal]
+        types: ["AWS::IAM::User"]
+        attrs:
+          mfa: "false"
+          access_keys: "active"
+      findings:
+        - source: native
+          rule_id: "privesc/*"
+          min_severity: high
+          scope: anchor
+
+  - id: toxic/escalation-path-with-log-tampering-grant
+    title: Principal can escalate privileges and disable the audit trail
+    severity: critical
+    description: >-
+      This principal has a privilege-escalation path and can stop CloudTrail
+      logging on an unrestricted resource. An attacker who reaches it can
+      escalate and then erase the record of having done so, which turns a
+      detectable incident into an undetectable one and destroys the evidence
+      any later investigation would depend on.
+    remediation: >-
+      Remove cloudtrail:StopLogging (and DeleteTrail, PutEventSelectors) from
+      this principal — audit-trail control belongs to a separate,
+      tightly-held role. Enable an organization trail in a logging account the
+      workload principals cannot reach, and turn on log-file validation so
+      tampering is detectable even if logging is interrupted.
+    match:
+      anchor:
+        kinds: [principal]
+      findings:
+        - source: native
+          rule_id: "privesc/*"
+          min_severity: high
+          scope: anchor
+      grants:
+        - actions: ["cloudtrail:StopLogging"]
+          wildcard_resource: true
+          max_assume_depth: 1
+
+  - id: toxic/role-chain-reaches-admin
+    title: Role chaining reaches an unrestricted administrative grant
+    severity: high
+    description: >-
+      Starting from this principal, two or more assume-role hops end at an
+      identity allowed every action on every resource. No single policy
+      document shows this, so it survives policy review: each hop is a
+      reasonable delegation and only the composition is administrative. The
+      minimum hop distance means this is a chain, not simply an admin
+      identity reported against itself.
+    remediation: >-
+      Break one link in the chain: remove the sts:AssumeRole permission that
+      starts it, or add a trust-policy condition on the administrative role
+      that excludes assumption by intermediate roles. Then narrow the
+      wildcard policy at the end of the chain.
+    match:
+      anchor:
+        kinds: [principal]
+        types:
+          - "AWS::IAM::User"
+          - "AWS::IAM::Role"
+      grants:
+        - actions: ["*"]
+          wildcard_resource: true
+          min_assume_depth: 2
+          max_assume_depth: 4
+
+  - id: toxic/passrole-with-compute-creation
+    title: Principal can create compute and pass any role to it
+    severity: critical
+    description: >-
+      This principal may pass any role and may create a compute resource to
+      pass it to. That is the canonical AWS privilege-escalation primitive: it
+      needs no vulnerability and no misconfiguration anywhere else, only the
+      two permissions together. The graph confirms both are held by the same
+      identity, directly or one assume-role hop away.
+    remediation: >-
+      Scope iam:PassRole to the specific role ARNs this principal legitimately
+      passes, and add an iam:PassedToService condition so a role intended for
+      Lambda cannot be attached to an EC2 instance. Removing the compute
+      creation permission is the weaker fix, because it is usually the
+      principal's actual job.
+    match:
+      anchor:
+        kinds: [principal]
+      findings:
+        - source: native
+          rule_id: "privesc/*-passrole"
+          min_severity: high
+          scope: anchor
+      grants:
+        - actions: ["iam:PassRole"]
+          wildcard_resource: true
+          max_assume_depth: 1

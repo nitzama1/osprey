@@ -1,0 +1,36 @@
+{
+  "_comment": [
+    "Pinned third-party scanner engines. osprey runs these as subprocesses and",
+    "links none of them; see docs/02-architecture.md §2.",
+    "Checksums are the SHA-256 of the executable itself — for an archived",
+    "release, of the extracted member, not the archive. Regenerate them with",
+    "scripts/pin-tools.sh <tool> <version>; never hand-write a digest."
+  ],
+  "tools": {
+    "prowler": {
+      "version": "5.40.0",
+      "source": "system",
+      "install_hint": "pipx install prowler==5.40.0   (or: pip install prowler==5.40.0)"
+    },
+    "trivy": {
+      "version": "0.74.0",
+      "source": "release",
+      "url_template": "https://github.com/aquasecurity/trivy/releases/download/v{version}/{asset}",
+      "archive_binary_path": "trivy{exe}",
+      "assets": {
+        "darwin-amd64": "trivy_{version}_macOS-64bit.tar.gz",
+        "darwin-arm64": "trivy_{version}_macOS-ARM64.tar.gz",
+        "linux-amd64": "trivy_{version}_Linux-64bit.tar.gz",
+        "linux-arm64": "trivy_{version}_Linux-ARM64.tar.gz",
+        "windows-amd64": "trivy_{version}_windows-64bit.zip"
+      },
+      "checksums": {
+        "darwin-amd64": "43ae1fd02532315b44a9d0496ae06326d5a1f3496cae26499be624807813fa8c",
+        "darwin-arm64": "0ed07c205ca9ecc1065dc57b9f9f77adc79393bb469d9d1de9ec90c8c94ffc2f",
+        "linux-amd64": "d89bcc6510a267f11b773398cbf1be5520ce39f9e8b6633178c4487f05b7d791",
+        "linux-arm64": "fed2c9ca7d27191ada34524b5eaf5216a845c6d6f3246143c3b475552ffe5358",
+        "windows-amd64": "4c532e1f28f53282dc364671e87381cd77760fa9cafab143f576449c2207cdd5"
+      }
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "osprey-worker.serviceAccountName" . }}
+  labels:
+    {{- include "osprey-worker.labels" . | nindent 4 }}
+  {{- if or .Values.serviceAccount.annotations .Values.aws.roleArn }}
+  annotations:
+    {{- with .Values.serviceAccount.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if .Values.aws.roleArn }}
+    eks.amazonaws.com/role-arn: {{ .Values.aws.roleArn | quote }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if .Values.rbac.create }}
+---
+# get/list/watch only, on the three API groups docs/01-mvp-scope.md §2 names.
+# There is no writable verb here and there must never be one: the worker's
+# contract is that it can look at the cluster and cannot touch it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "osprey-worker.fullname" . }}
+  labels:
+    {{- include "osprey-worker.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - services
+      - serviceaccounts
+      - configmaps
+      - namespaces
+      - nodes
+      - endpoints
+      - persistentvolumeclaims
+      - replicationcontrollers
+      - resourcequotas
+      - limitranges
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - daemonsets
+      - statefulsets
+      - replicasets
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources:
+      - roles
+      - rolebindings
+      - clusterroles
+      - clusterrolebindings
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "osprey-worker.fullname" . }}
+  labels:
+    {{- include "osprey-worker.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "osprey-worker.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "osprey-worker.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

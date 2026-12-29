@@ -1,0 +1,97 @@
+{{- if .Values.rescan.enabled }}
+# The scheduled rescan. One pass per run, diffed against the previous pass on
+# the persistent claim; concurrencyPolicy Forbid because two passes writing the
+# same SQLite file would race, and a rescan that overlaps itself is a sign the
+# schedule is too tight rather than something to run twice.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "osprey-worker.fullname" . }}-rescan
+  labels:
+    {{- include "osprey-worker.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rescan
+spec:
+  schedule: {{ .Values.rescan.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.rescan.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.rescan.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: {{ .Values.rescan.activeDeadlineSeconds }}
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            {{- include "osprey-worker.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: rescan
+            {{- with .Values.podLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.podAnnotations }}
+          annotations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "osprey-worker.serviceAccountName" . }}
+          {{- with .Values.image.pullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            fsGroup: 65532
+          containers:
+            - name: rescan
+              image: {{ include "osprey-worker.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                - worker
+                - --once
+                - --no-cloudtrail
+                - --db=/data/osprey.db
+                {{- if .Values.kubernetesScan.enabled }}
+                - --with-k8s
+                {{- end }}
+                {{- with .Values.rescan.extraArgs }}
+                {{- toYaml . | nindent 16 }}
+                {{- end }}
+              env:
+                {{- include "osprey-worker.env" . | nindent 16 }}
+              securityContext:
+                {{- include "osprey-worker.securityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                # The pinned Trivy download and its cache need somewhere to
+                # land; the root filesystem is read-only by design.
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: data
+              {{- if .Values.persistence.enabled }}
+              persistentVolumeClaim:
+                claimName: {{ include "osprey-worker.claimName" . }}
+              {{- else }}
+              # Without persistence every run is a fresh baseline and nothing is
+              # ever reported as new. Useful for a smoke test, useless as an
+              # alerting deployment.
+              emptyDir: {}
+              {{- end }}
+            - name: tmp
+              emptyDir: {}
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.affinity }}
+          affinity:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

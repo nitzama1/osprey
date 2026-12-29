@@ -1,0 +1,23 @@
+{{- if and .Values.persistence.enabled (not .Values.persistence.existingClaim) }}
+# The finding history. The rescan's whole value is the diff against the previous
+# pass, so this claim is what turns the worker from a scanner into a monitor.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "osprey-worker.claimName" . }}
+  labels:
+    {{- include "osprey-worker.labels" . | nindent 4 }}
+  annotations:
+    # Keep the history when the release is uninstalled: reinstalling and
+    # silently re-baselining would hide every finding that appeared in between.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size | quote }}
+  {{- if .Values.persistence.storageClass }}
+  storageClassName: {{ .Values.persistence.storageClass | quote }}
+  {{- end }}
+{{- end }}

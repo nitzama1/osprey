@@ -1,0 +1,37 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Read-only audit role for osprey. Grants the AWS-managed SecurityAudit and
+  ViewOnlyAccess policies only; it can read configuration and cannot change
+  anything, read object data, or create snapshots.
+
+Resources:
+  OspreyAuditRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: {{ .RoleName }}
+      Description: Read-only configuration access for osprey scans.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: '{{ .TrustPrincipal }}'
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                # The external id is what stops any other principal in the
+                # trusted account from assuming this role. Treat it as a
+                # secret and keep it in the profile that assumes the role.
+                sts:ExternalId: '{{ .ExternalID }}'
+      ManagedPolicyArns:
+        - {{ .SecurityAuditPolicyARN }}
+        - {{ .ViewOnlyPolicyARN }}
+
+Outputs:
+  RoleArn:
+    Description: ARN to put in the role_arn of your osprey AWS profile.
+    Value: !GetAtt OspreyAuditRole.Arn
+  ExternalId:
+    Description: External id the assuming profile must send.
+    Value: '{{ .ExternalID }}'

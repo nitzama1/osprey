@@ -1,0 +1,42 @@
+# Build output. internal/web/dist is deliberately NOT ignored: it is the SPA
+# embedded into the binary via go:embed and must be committed.
+/osprey
+/build/
+/dist/
+*.exe
+node_modules/
+
+# Local scan state. These hold real cloud metadata and pseudonym mappings and
+# must never be committed — the whole product promise is that they stay on the
+# machine that produced them.
+*.db
+*.db-wal
+*.db-shm
+.osprey/
+
+# Credentials. This refuses a copy that lands inside the tree, because a secret
+# is committed once and public forever.
+*.credentials
+.env
+.env.*
+
+# Generated reports
+*.report.html
+*.report.json
+
+# Go tooling
+*.test
+*.out
+coverage.txt
+
+# Licence signing material. The vendor private key mints every customer token,
+# so committing it once - even to a private repository - is a licence generator
+# in whatever retains the history. scripts/licensekit writes these.
+*.key
+signing.key
+public.key
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

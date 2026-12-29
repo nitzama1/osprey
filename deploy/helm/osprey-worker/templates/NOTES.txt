@@ -1,0 +1,29 @@
+osprey worker installed in namespace {{ .Release.Namespace }}.
+
+{{ if .Values.rescan.enabled -}}
+Rescan:     CronJob {{ include "osprey-worker.fullname" . }}-rescan, schedule {{ .Values.rescan.schedule | quote }}
+{{ else -}}
+Rescan:     disabled
+{{ end -}}
+{{ if .Values.cloudtrail.enabled -}}
+CloudTrail: Deployment {{ include "osprey-worker.fullname" . }}-cloudtrail, every {{ .Values.cloudtrail.interval }}
+{{ else -}}
+CloudTrail: disabled
+{{ end }}
+{{- if not (or .Values.webhooks.slack .Values.webhooks.teams .Values.webhooks.existingSecret) }}
+WARNING: no webhook is configured. The worker will record scans and alert nobody.
+         Set webhooks.existingSecret (preferred) or webhooks.slack / webhooks.teams.
+{{- end }}
+{{- if not .Values.persistence.enabled }}
+WARNING: persistence is disabled. Every rescan starts from an empty history, so
+         nothing is ever reported as new and no drift alert can fire.
+{{- end }}
+{{- if not (or .Values.aws.roleArn .Values.aws.credentialsSecret) }}
+WARNING: no AWS identity configured. Set aws.roleArn for IRSA — the audit role
+         from `osprey onboard` — or aws.credentialsSecret for static keys.
+{{- end }}
+
+The first rescan records a baseline and alerts on nothing; the pass after it
+reports what changed. Follow it with:
+
+  kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ .Release.Name }} --tail=50 -f

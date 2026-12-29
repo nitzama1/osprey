@@ -1,0 +1,9 @@
+# Append to ~/.aws/config. osprey then scans with:
+#   osprey scan aws --profile {{ .ProfileName }}
+[profile {{ .ProfileName }}]
+role_arn = {{ .RoleARN }}
+external_id = {{ .ExternalID }}
+source_profile = {{ .SourceProfile }}
+{{- if .Region }}
+region = {{ .Region }}
+{{- end }}

@@ -1,0 +1,245 @@
+# Per-push checks. Deliberately cheap: Ubuntu only.
+#
+# A macOS runner bills at 10x on this plan and would prove nothing extra for a
+# CLI that is CGO_ENABLED=0 pure Go — modernc.org/sqlite has no C in it, so the
+# Linux compiler sees the same code every other target does. The one thing Linux
+# cannot cover, the native WKWebView window, is covered by the tag-triggered
+# release workflow, which is the only place macOS minutes are spent.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Nothing here writes to the repository, publishes a package or reads a secret.
+permissions:
+  contents: read
+
+# A force-push or a second push to an open PR makes the older run's answer
+# worthless. Cancelling it also keeps the free-plan minute budget for the run
+# whose result someone is actually waiting on.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          # go.mod is the single source of truth for the toolchain version, so
+          # bumping Go in one place cannot leave CI a release behind.
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      # `gofmt -l` exits 0 whether or not it found anything, so the file list is
+      # the signal. Printing it is the whole point: "run gofmt" without naming
+      # the files sends the reader hunting.
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l cmd internal scripts)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt would rewrite these files; run 'gofmt -w' on them"
+            echo "$unformatted"
+            exit 1
+          fi
+          echo "gofmt clean"
+
+      - name: go vet
+        run: go vet ./...
+
+      # -count=1 defeats the test result cache. A cached PASS from a previous
+      # run tells you nothing about this commit's dependencies.
+      - name: go test
+        run: go test ./... -count=1
+
+      - name: go build
+        run: go build ./...
+
+      # webview_go asks pkg-config for `webkit2gtk-4.0`, which Ubuntu 24.04
+      # (what ubuntu-latest now is) no longer ships in any form — noble carries
+      # 4.1 only. The shim below is the standard bridge; the ABI the app uses is
+      # the same, and webview dlopens the library at runtime anyway, which is
+      # why scripts/build-desktop.sh's installer asks users for
+      # libwebkit2gtk-4.1-0 rather than a 4.0 package.
+      - name: install GTK/WebKit headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      # The only cgo in the tree. Catching a break here costs Linux minutes; the
+      # same break found at tag time costs a macOS and a Windows runner first,
+      # and blocks a release that was supposed to be a formality.
+      - name: build osprey-desktop (cgo, native window)
+        run: |
+          shim="$RUNNER_TEMP/pkgconfig"
+          mkdir -p "$shim"
+          cat >"$shim/webkit2gtk-4.0.pc" <<'PC'
+          Name: webkit2gtk-4.0
+          Description: shim onto webkit2gtk-4.1
+          Version: 4.1
+          Requires: webkit2gtk-4.1
+          PC
+          export PKG_CONFIG_PATH="$shim${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          CGO_ENABLED=1 go build -tags desktop -o /dev/null ./cmd/osprey-desktop
+
+      # scripts/build-desktop.sh is otherwise run only by the tag-triggered
+      # release workflow, on runners billing at 10x this one, so a typo in it
+      # surfaces as a failed release rather than as a failed push. The
+      # CLI-only target is the one packaging path that needs no native
+      # toolchain — the CLI is CGO_ENABLED=0 pure Go — so the whole of the
+      # script's argument parsing, staging, archiving and checksum writing is
+      # covered here for a few seconds of Linux time.
+      - name: package the CLI-only target
+        run: |
+          set -euo pipefail
+          VERSION=v0.0.0-ci bash scripts/build-desktop.sh --cli-only linux/amd64
+          for f in build/dist/osprey_linux_amd64.tar.gz build/dist/checksums.txt; do
+            if [ ! -s "$f" ]; then
+              echo "::error::$f was not produced; scripts/build-desktop.sh is broken and the next tag would fail"
+              exit 1
+            fi
+          done
+          # Two spaces between digest and name, nothing else on the line: the
+          # publish job concatenates one of these files per runner and the
+          # result has to stay verifiable with `shasum -c`. sha256sum and
+          # shasum print different separators, which is a bug this project has
+          # already shipped once.
+          if ! grep -qE '^[0-9a-f]{64}  osprey_linux_amd64\.tar\.gz$' build/dist/checksums.txt; then
+            echo "::error::checksums.txt line is not '<64 hex><space><space><name>':"
+            # sed -n l rather than cat -A: POSIX, so the same diagnostic works
+            # when someone reruns this on the macOS laptop that cut the tag.
+            sed -n l build/dist/checksums.txt
+            exit 1
+          fi
+          # The archive holds one version-stamped directory and the CLI inside
+          # it. A tree that unpacks into the current directory instead is the
+          # kind of thing nobody notices until a customer runs tar. The listing
+          # is captured and fed to grep as a here-string rather than piped:
+          # grep -q closes the pipe on its first match, and under pipefail the
+          # producer's SIGPIPE would be reported as a missing entry.
+          listing="$(tar -tzf build/dist/osprey_linux_amd64.tar.gz)"
+          if ! grep -qx 'osprey_0.0.0-ci_linux_amd64/bin/osprey' <<<"$listing"; then
+            echo "::error::archive does not contain osprey_0.0.0-ci_linux_amd64/bin/osprey:"
+            printf '%s\n' "$listing"
+            exit 1
+          fi
+
+      # RELEASE=1 is what separates a laptop build from one a customer
+      # downloads, and both refusals below exist because the artifact they
+      # prevent looks perfectly healthy in CI: a version nobody can map back to
+      # a commit, and a binary that rejects every paying customer's licence
+      # because it has no key to verify one with. A guard that stops working is
+      # invisible until a release needs it.
+      - name: a release build refuses its own footguns
+        run: |
+          set -euo pipefail
+          refuses() { # refuses <what> <env assignments...>
+            local what="$1"
+            shift
+            if env "$@" bash scripts/build-desktop.sh --cli-only linux/amd64 >/dev/null 2>&1; then
+              echo "::error::RELEASE=1 accepted $what; scripts/build-desktop.sh has lost a release guard"
+              exit 1
+            fi
+            echo "refused $what"
+          }
+          refuses "a git-describe version" \
+            RELEASE=1 VERSION=v0.0.0-3-gabc1234 OSPREY_LICENSE_PUBLIC_KEY=ci
+          refuses "a dirty tree version" \
+            RELEASE=1 VERSION=v0.0.0-dirty OSPREY_LICENSE_PUBLIC_KEY=ci
+          refuses "a build with no licence public key" \
+            RELEASE=1 VERSION=v0.0.0 OSPREY_LICENSE_PUBLIC_KEY=
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # ci, not install: the lockfile decides, and a drifting transitive version
+      # would change the emitted bundle and so the dist-drift verdict below.
+      - name: npm ci
+        run: npm ci
+        working-directory: web
+
+      # Named separately from the build even though `npm run build` starts with
+      # the same command, so a type error reports as a type error rather than as
+      # a failed bundle.
+      - name: typecheck
+        run: npx tsc --noEmit
+        working-directory: web
+
+      # Also runs scripts/audit-bundle.mjs, which fails on any external
+      # reference in the emitted bundle. That audit is the enforcement of the
+      # "console loads nothing from another origin" promise, so it must run on
+      # every push, not only at release.
+      - name: build console
+        run: npm run build
+        working-directory: web
+
+  # A separate job, not a fourth step of `web`, even though it repeats the same
+  # build. The verdict is "does the committed tree match a fresh build", and the
+  # web job's `npm run build` overwrites internal/web/dist on its own runner —
+  # asking the question there would compare the build against itself. A distinct
+  # job means a pristine checkout, and it runs in parallel, so the repeat costs
+  # wall-clock nothing.
+  dist-drift:
+    name: dist-drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: npm ci
+        run: npm ci
+        working-directory: web
+
+      # internal/web/dist is committed because go:embed reads from the working
+      # tree at compile time, not from web/src. A console change pushed without
+      # its rebuilt bundle therefore produces a binary that serves the old UI,
+      # and nothing else in the build fails. This job is that missing failure.
+      #
+      # The comparison is byte-for-byte on purpose. Verified 2026-08-29 that a
+      # clean `npm run build` reproduces the committed tree exactly, content
+      # hashes included: rolldown derives them from chunk content, and `npm ci`
+      # pins the bundler, so identical sources give identical filenames. If that
+      # ever stops holding the diagnostics below say which it was — a moved hash
+      # shows up as a rename in the name-set diff with index.html as the only
+      # changed byte content, whereas a genuinely stale bundle shows differing
+      # bytes under assets/ with the names unchanged.
+      - name: internal/web/dist matches web/src
+        run: |
+          cp -R internal/web/dist "$RUNNER_TEMP/dist-committed"
+          npm --prefix web run build
+          # --untracked-files=all so a new asset filename counts as drift; plain
+          # `git diff` would not see it.
+          drift="$(git status --porcelain --untracked-files=all -- internal/web/dist)"
+          if [ -z "$drift" ]; then
+            echo "internal/web/dist is in sync with web/src"
+            exit 0
+          fi
+          echo "::error::internal/web/dist does not match a fresh build of web/src. A console change needs 'npm --prefix web run build' committed alongside it: go:embed serves whatever is in git, so without it the binary ships the previous UI."
+          echo "--- changed paths (git status)"
+          echo "$drift"
+          echo "--- file-name and content differences (committed -> fresh)"
+          diff -qr "$RUNNER_TEMP/dist-committed" internal/web/dist || true
+          echo "--- index.html (committed -> fresh)"
+          diff -u "$RUNNER_TEMP/dist-committed/index.html" internal/web/dist/index.html || true
+          exit 1

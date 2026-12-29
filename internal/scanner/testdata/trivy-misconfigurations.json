@@ -1,0 +1,61 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "infra/prod",
+  "ArtifactType": "filesystem",
+  "Results": [
+    {
+      "Target": "s3.tf",
+      "Class": "config",
+      "Type": "terraform",
+      "MisconfSummary": { "Successes": 1, "Failures": 2 },
+      "Misconfigurations": [
+        {
+          "Type": "Terraform Security Check",
+          "ID": "AVD-AWS-0088",
+          "AVDID": "AVD-AWS-0088",
+          "Title": "Unencrypted S3 bucket",
+          "Description": "S3 buckets should be encrypted at rest.",
+          "Message": "Bucket does not have encryption enabled",
+          "Severity": "HIGH",
+          "Status": "FAIL",
+          "Resolution": "Configure bucket encryption",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/avd-aws-0088",
+          "CauseMetadata": {
+            "Resource": "aws_s3_bucket.assets",
+            "Provider": "AWS",
+            "Service": "s3",
+            "StartLine": 12,
+            "EndLine": 18
+          }
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "AVD-AWS-0086",
+          "AVDID": "AVD-AWS-0086",
+          "Title": "S3 block public ACLs",
+          "Description": "",
+          "Message": "No public access block so not blocking public acls",
+          "Severity": "LOW",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "Resource": "aws_s3_bucket.assets",
+            "Provider": "AWS",
+            "Service": "s3",
+            "StartLine": 12
+          }
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "AVD-AWS-0132",
+          "AVDID": "AVD-AWS-0132",
+          "Title": "S3 encryption should use CMK",
+          "Description": "Buckets should be encrypted with a customer managed key.",
+          "Message": "Bucket uses a CMK",
+          "Severity": "HIGH",
+          "Status": "PASS",
+          "CauseMetadata": { "Resource": "aws_s3_bucket.logs", "Provider": "AWS", "Service": "s3" }
+        }
+      ]
+    }
+  ]
+}

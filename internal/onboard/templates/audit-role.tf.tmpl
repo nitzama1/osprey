@@ -1,0 +1,39 @@
+# Read-only audit role for osprey. Apply this in the account you want to scan.
+#
+# It grants the AWS-managed SecurityAudit and ViewOnlyAccess policies only: read
+# configuration, change nothing, no object data, no snapshots.
+
+resource "aws_iam_role" "osprey_audit" {
+  name                 = "{{ .RoleName }}"
+  description          = "Read-only configuration access for osprey scans."
+  max_session_duration = 3600
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { AWS = "{{ .TrustPrincipal }}" }
+      Condition = {
+        # The external id is what stops any other principal in the trusted
+        # account from assuming this role. Treat it as a secret.
+        StringEquals = { "sts:ExternalId" = "{{ .ExternalID }}" }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "osprey_security_audit" {
+  role       = aws_iam_role.osprey_audit.name
+  policy_arn = "{{ .SecurityAuditPolicyARN }}"
+}
+
+resource "aws_iam_role_policy_attachment" "osprey_view_only" {
+  role       = aws_iam_role.osprey_audit.name
+  policy_arn = "{{ .ViewOnlyPolicyARN }}"
+}
+
+output "osprey_audit_role_arn" {
+  description = "ARN to put in the role_arn of your osprey AWS profile."
+  value       = aws_iam_role.osprey_audit.arn
+}

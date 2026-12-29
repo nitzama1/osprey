@@ -1,0 +1,49 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "111122223333.dkr.ecr.us-east-1.amazonaws.com/invoice-api:1.4.2",
+  "ArtifactType": "container_image",
+  "Results": [
+    {
+      "Target": "111122223333.dkr.ecr.us-east-1.amazonaws.com/invoice-api:1.4.2 (debian 12.5)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2024-3094",
+          "PkgName": "liblzma5",
+          "InstalledVersion": "5.6.0-0.2",
+          "FixedVersion": "5.6.1+really5.4.5-1",
+          "Severity": "CRITICAL",
+          "Title": "xz: malicious code in distributed source",
+          "Description": "Malicious code was discovered in the upstream tarballs of xz.",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2024-3094"
+        },
+        {
+          "VulnerabilityID": "CVE-2023-45853",
+          "PkgName": "zlib1g",
+          "InstalledVersion": "1:1.2.13.dfsg-1",
+          "Severity": "MEDIUM",
+          "Title": "zlib: integer overflow in zipOpenNewFileInZip4_64",
+          "Description": "MiniZip in zlib has an integer overflow.",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2023-45853"
+        }
+      ]
+    },
+    {
+      "Target": "app/server",
+      "Class": "lang-pkgs",
+      "Type": "gobinary",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2024-3094",
+          "PkgName": "golang.org/x/net",
+          "InstalledVersion": "v0.22.0",
+          "FixedVersion": "v0.23.0",
+          "Severity": "unknown-to-osprey",
+          "Title": "",
+          "Description": ""
+        }
+      ]
+    }
+  ]
+}

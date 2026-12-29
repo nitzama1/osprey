@@ -1,0 +1,232 @@
+# Combinations anchored on an internet-reachable resource: the exposure is the
+# entry point, the identity reach is what makes it worth exploiting.
+rules:
+  - id: toxic/exposed-ec2-passrole-critical-image-cve
+    title: Internet-exposed workload can pass any role and runs a critically vulnerable image
+    severity: critical
+    description: >-
+      This workload accepts traffic from the internet, runs a container image
+      with a critical vulnerability, and the role it carries may pass any role
+      in the account. Remote code execution in the image yields that role's
+      credentials from the metadata service, and unrestricted iam:PassRole turns
+      those credentials into any role the account has — including roles the
+      workload was never meant to touch. Each fact on its own is routine;
+      together they are a full account takeover with no additional privilege
+      required.
+    remediation: >-
+      Do all three: patch or rebuild the image so the critical vulnerability is
+      gone, scope iam:PassRole in the workload's role to the exact role ARNs it
+      passes, and remove the public ingress path (move the workload behind a
+      load balancer or restrict the security group to known CIDRs).
+      Scoping PassRole is the highest-value single change, because it removes
+      the escalation step rather than one of the many ways in.
+    match:
+      anchor:
+        kinds: [resource]
+        # The image join only ever matches a node that carries an image attr,
+        # which on AWS means a container workload. Restricting this to EC2
+        # instances made the rule unfireable against ECS, where containers
+        # actually run. The rule ID keeps its original spelling so finding
+        # identities stay stable across upgrades.
+        types:
+          - "AWS::EC2::Instance"
+          - "AWS::ECS::Service"
+          - "AWS::ECS::TaskDefinition"
+      internet_exposed: true
+      grants:
+        - actions: ["iam:PassRole"]
+          wildcard_resource: true
+          max_assume_depth: 1
+      findings:
+        - source: trivy
+          min_severity: critical
+          scope: related
+          attr: image
+
+  - id: toxic/exposed-compute-admin-role-chain
+    title: Internet-exposed compute reaches an unrestricted administrative grant
+    severity: critical
+    description: >-
+      An internet-facing workload can, directly or after one or two
+      assume-role hops, act with a policy that allows every action on every
+      resource. Compromising the workload is therefore equivalent to
+      compromising the account: no further escalation technique is needed,
+      only the credentials the workload already carries.
+    remediation: >-
+      Replace the wildcard policy with the specific actions the workload needs,
+      or break the assume-role path between the exposed workload and the
+      administrative role. Internet-facing compute should never be one hop from
+      an unrestricted grant.
+    match:
+      anchor:
+        kinds: [resource]
+        types:
+          - "AWS::EC2::Instance"
+          - "AWS::ECS::Service"
+          - "AWS::Lambda::Function"
+      internet_exposed: true
+      grants:
+        - actions: ["*"]
+          wildcard_resource: true
+          max_assume_depth: 2
+
+  - id: toxic/exposed-lambda-escalation-path
+    title: Internet-exposed Lambda function's execution role has a privilege-escalation path
+    severity: critical
+    description: >-
+      The function is invocable from the internet — a function URL, an
+      unauthenticated API Gateway route, or a public ALB target — and its
+      execution role (or a role that role can assume) carries a known
+      privilege-escalation technique. An attacker who can influence the
+      function's execution reaches the escalation primitive directly.
+    remediation: >-
+      Remove the escalating permission from the execution role, or put
+      authentication in front of the function. Execution roles should be
+      per-function and hold only the actions that function performs.
+    match:
+      anchor:
+        kinds: [resource]
+        types: ["AWS::Lambda::Function"]
+      internet_exposed: true
+      findings:
+        - source: native
+          rule_id: "privesc/*"
+          min_severity: high
+          scope: reachable
+          edges: [can-assume]
+          max_depth: 2
+
+  - id: toxic/exposed-compute-secrets-wildcard-grant
+    title: Internet-exposed workload can read every secret in the account
+    severity: high
+    description: >-
+      An internet-facing workload holds secretsmanager:GetSecretValue on an
+      unrestricted resource. Compromising it exfiltrates every secret in the
+      account — database passwords, third-party API keys, signing keys — not
+      just the ones this workload uses. Secret material typically grants
+      access outside the account boundary, so the blast radius is not limited
+      to AWS.
+    remediation: >-
+      Scope the grant to the specific secret ARNs the workload reads. If the
+      list is long or dynamic, use a resource tag condition rather than a
+      wildcard, and rotate any secret that was reachable while the wildcard
+      grant existed.
+    match:
+      anchor:
+        kinds: [resource]
+        types:
+          - "AWS::EC2::Instance"
+          - "AWS::ECS::Service"
+          - "AWS::Lambda::Function"
+      internet_exposed: true
+      grants:
+        - actions: ["secretsmanager:GetSecretValue"]
+          wildcard_resource: true
+          max_assume_depth: 1
+
+  - id: toxic/exposed-compute-kms-decrypt-wildcard
+    title: Internet-exposed workload can decrypt with every KMS key
+    severity: high
+    description: >-
+      An internet-facing workload holds kms:Decrypt on an unrestricted
+      resource. Encryption at rest stops being a control once a
+      network-reachable workload can decrypt with any key: an attacker who
+      lands on it can read every encrypted object, snapshot metadata blob and
+      parameter the account's keys protect.
+    remediation: >-
+      Scope kms:Decrypt to the specific key ARNs the workload uses, and prefer
+      key policies with encryption-context conditions over broad IAM grants.
+    match:
+      anchor:
+        kinds: [resource]
+        types:
+          - "AWS::EC2::Instance"
+          - "AWS::ECS::Service"
+          - "AWS::Lambda::Function"
+      internet_exposed: true
+      grants:
+        - actions: ["kms:Decrypt"]
+          wildcard_resource: true
+          max_assume_depth: 1
+
+  - id: toxic/unauthenticated-api-gateway-passrole
+    title: Unauthenticated API endpoint reaches an unrestricted iam:PassRole
+    severity: high
+    description: >-
+      The API accepts internet traffic with no authorizer, and its integration
+      role can pass any role in the account. Anyone who can reach the URL is
+      one integration call away from an identity of their choosing, without
+      needing credentials of any kind.
+    remediation: >-
+      Attach an authorizer (IAM, Cognito or Lambda) to the API, and scope
+      iam:PassRole in the integration role to the exact roles the integrations
+      pass. Unauthenticated is only acceptable when the backing role has no
+      identity-shaping permissions at all.
+    match:
+      anchor:
+        kinds: [resource]
+        types:
+          - "AWS::ApiGateway::RestApi"
+          - "AWS::ApiGatewayV2::Api"
+        attrs:
+          authorization: "none"
+      internet_exposed: true
+      grants:
+        - actions: ["iam:PassRole"]
+          wildcard_resource: true
+          max_assume_depth: 2
+
+  - id: toxic/public-eks-endpoint-unrestricted-grant
+    title: Public EKS API endpoint with an unrestricted grant against the cluster
+    severity: critical
+    description: >-
+      The cluster's Kubernetes API endpoint is reachable from the internet and
+      a principal holds every action on the cluster. Anyone who obtains that
+      principal's credentials — from a leaked key, a compromised CI job, or
+      another combination in this report — gets cluster-admin from anywhere on
+      the internet, with no network control in the way.
+    remediation: >-
+      Make the endpoint private or restrict public access to known CIDRs, and
+      replace the wildcard grant with the specific eks actions the principal
+      needs. A public API endpoint is defensible only when access is tightly
+      scoped.
+    match:
+      anchor:
+        kinds: [resource]
+        types: ["AWS::EKS::Cluster"]
+      internet_exposed: true
+      edges:
+        - kind: grants
+          direction: in
+          actions: ["*"]
+
+  - id: toxic/exposed-compute-chains-to-admin-role
+    title: Internet-exposed workload chains into an administrative role
+    severity: high
+    description: >-
+      Following can-assume edges from this internet-facing workload leads to a
+      role whose name marks it as administrative or organization-wide. Role
+      chaining is not visible in any single policy document, which is why this
+      path usually survives policy review: each hop looks reasonable in
+      isolation.
+    remediation: >-
+      Remove the assume-role permission that starts the chain, or add a
+      condition (external ID, source identity, principal ARN) to the
+      administrative role's trust policy so workload identities cannot assume
+      it.
+    match:
+      anchor:
+        kinds: [resource]
+        types:
+          - "AWS::EC2::Instance"
+          - "AWS::ECS::Service"
+          - "AWS::Lambda::Function"
+      internet_exposed: true
+      assume_chain:
+        min_depth: 1
+        max_depth: 3
+        target:
+          kinds: [principal]
+          arns:
+            - "arn:aws:iam::*:role/*admin*"
+            - "arn:aws:iam::*:role/OrganizationAccountAccessRole"

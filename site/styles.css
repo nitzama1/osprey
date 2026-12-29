@@ -1,0 +1,695 @@
+/*
+ * The landing page's whole stylesheet. It shares the console's palette so the
+ * product and the page that sells it look like one thing, and it loads nothing
+ * from anywhere: system fonts only, no webfont, no icon set. A page whose
+ * headline is "your data never leaves your machine" cannot afford to fetch a
+ * stylesheet from a CDN that then learns every visitor's address.
+ */
+
+:root {
+  --ink: #14181f;
+  --ink-soft: #5b6673;
+  --line: #dfe3e9;
+  --panel: #ffffff;
+  --page: #f4f6f9;
+  --accent: #1f4fa8;
+  --night: #0d1218;
+  --night-soft: #1c2530;
+  --night-line: #2f3d4d;
+  --sky: #4da3ff;
+  --warn: #e8a33d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu,
+    Cantarell, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+code,
+pre {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
+    'Liberation Mono', monospace;
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+  z-index: 10;
+  background: var(--panel);
+  padding: 0.5rem 0.9rem;
+  border-radius: 6px;
+}
+
+/* ---------- hero ---------- */
+
+.hero {
+  background: linear-gradient(180deg, var(--night-soft), var(--night));
+  color: #e9eef5;
+  padding: 1.1rem 1.5rem 5rem;
+}
+
+.topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 68rem;
+  margin: 0 auto 3.5rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-size: 1.05rem;
+}
+.mark {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 7px;
+}
+
+.ghost {
+  color: #c7d3e2;
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border: 1px solid var(--night-line);
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+}
+.ghost:hover {
+  color: #ffffff;
+  border-color: #4a5c72;
+}
+
+.hero-body {
+  max-width: 68rem;
+  margin: 0 auto;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  max-width: 18ch;
+}
+
+.lede {
+  margin: 1.1rem 0 0;
+  max-width: 62ch;
+  font-size: clamp(1rem, 2vw, 1.15rem);
+  color: #b9c6d6;
+}
+.lede em {
+  color: #ffffff;
+  font-style: italic;
+}
+
+.install {
+  margin-top: 2.25rem;
+  max-width: 52rem;
+}
+.install pre {
+  margin: 0;
+  overflow-x: auto;
+  background: #080c11;
+  border: 1px solid var(--night-line);
+  border-radius: 10px;
+  padding: 1rem 1.15rem;
+  font-size: 0.86rem;
+  line-height: 1.7;
+  color: #d7e2f0;
+}
+.install .c {
+  color: #7c8da0;
+}
+
+.fineprint {
+  margin-top: 1rem;
+  font-size: 0.86rem;
+  color: #8fa0b4;
+}
+/* .fineprint's grey is tuned for the dark hero and closing bands. On a light
+   band it lands near 2.6:1 against white, so light-band copy takes the body's
+   own soft ink and stays readable. */
+.band .fineprint {
+  color: var(--ink-soft);
+}
+
+/* ---------- bands ---------- */
+
+/* The band's own padding centres the 68rem column. Centring each child with
+   auto margins instead puts anything narrower, or with its own margin
+   shorthand, on a different left edge from its heading. */
+.band {
+  padding: 3.5rem max(1.5rem, calc((100% - 68rem) / 2));
+}
+.band > * {
+  max-width: 68rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+.band.alt {
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.35rem, 3vw, 1.9rem);
+  letter-spacing: -0.02em;
+}
+
+h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+
+.prose {
+  max-width: 68ch;
+  margin: 0 0 1rem;
+  color: #333d4a;
+}
+
+blockquote {
+  margin: 0 0 1rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--page);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  max-width: 68ch;
+  font-size: 1.02rem;
+}
+
+/* ---------- feature grid ---------- */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+.grid article {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.1rem 1.2rem;
+}
+.grid p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+
+/* ---------- limits ---------- */
+
+.limits {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.7rem;
+  max-width: 72ch;
+}
+.limits li {
+  padding-left: 1.1rem;
+  position: relative;
+  color: var(--ink-soft);
+}
+/* A rule, not a tick: these are the things osprey refuses to do. */
+.limits li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.75rem;
+  width: 0.55rem;
+  height: 2px;
+  background: var(--warn);
+}
+.limits strong {
+  color: var(--ink);
+}
+
+/* ---------- downloads ---------- */
+
+/* The page's third dark surface, after the hero and the closing note: the two
+   other places that ask the reader for something. .cta-band cannot be reused
+   because it centres its contents, and a file list and a pair of terminal
+   commands are left-aligned text, not a closing statement. */
+.band.night {
+  background: linear-gradient(180deg, var(--night-soft), var(--night));
+  color: #e9eef5;
+}
+.band.night h2,
+.band.night h3 {
+  color: #ffffff;
+}
+.band.night .prose {
+  color: #b9c6d6;
+}
+.band.night .fineprint {
+  color: #7f93ab;
+}
+.band.night code {
+  color: #d7e2f0;
+}
+/* Only the links inside sentences take the accent. A blanket `a` rule here
+   also repaints the file rows below, and a row whose platform name and file
+   name are both blue has no hierarchy left to read. */
+.band .prose a {
+  color: var(--accent);
+}
+.band.night .prose a {
+  color: var(--sky);
+}
+
+/* Two halves with one job each: take it, on the left; check it before you run
+   it, on the right. Side by side rather than stacked, because a warning about
+   unsigned builds has to arrive with the download and not a scroll later. */
+.download-grid {
+  display: grid;
+  /* minmax(0, …), not 1fr: a `pre` holding a command that cannot wrap
+     contributes its full width as the column's minimum, which on a phone
+     pushes the whole band wider than the screen. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+  margin-top: 1.75rem;
+}
+.download-grid h3 {
+  margin: 1.9rem 0 0.4rem;
+}
+.download-grid > div > h3:first-child {
+  margin-top: 0;
+}
+/* The commands wrap rather than scroll sideways. Showing the one-liner is
+   pointless if a narrow screen hides the `| sh` at the end of it, and pre-wrap
+   inserts no newline, so what is copied is still one line. */
+.download-grid .install {
+  margin-top: 0.9rem;
+}
+.download-grid .install pre {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+/* The left column is sized by the longest install command, not by the file
+   list: a curl one-liner that scrolls sideways inside its own box is a command
+   nobody can read before running it. */
+@media (min-width: 60rem) {
+  .download-grid {
+    grid-template-columns: minmax(0, 32rem) minmax(0, 1fr);
+    column-gap: 3rem;
+  }
+}
+
+/* A list of files, so it looks like one: rows and hairlines, not five cards
+   with an icon each. The name is on its own line in every row and at every
+   width, because it is the string you match against checksums.txt — and
+   because a right-aligned column of file names is the first thing to collapse
+   into a mess on a phone. */
+.downloads {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--night-line);
+}
+.downloads li {
+  border-bottom: 1px solid var(--night-line);
+}
+/* Narrow: three stacked lines per row, always. Letting the note sit beside the
+   platform here makes two of the five rows wrap and stand a line taller than
+   the rest, which reads as an accident rather than as emphasis. */
+.downloads a {
+  display: grid;
+  grid-template-areas:
+    'os'
+    'note'
+    'file';
+  row-gap: 0.2rem;
+  padding: 0.75rem 0.6rem;
+  text-decoration: none;
+  color: #e9eef5;
+}
+@media (min-width: 30rem) {
+  .downloads a {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'os note'
+      'file file';
+    align-items: baseline;
+    column-gap: 0.6rem;
+  }
+}
+.downloads a:hover {
+  background: #16202b;
+}
+.downloads strong {
+  grid-area: os;
+}
+.dl-note {
+  grid-area: note;
+  font-size: 0.88rem;
+  color: #8fa0b4;
+}
+.dl-file {
+  grid-area: file;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
+    'Liberation Mono', monospace;
+  font-size: 0.78rem;
+  color: var(--sky);
+}
+.downloads a:hover .dl-file {
+  text-decoration: underline;
+}
+
+/* ---------- offer ---------- */
+
+/* One offer, so no card grid. A single card centred in a two-column grid never
+   stops looking like one whose sibling failed to load, so the terms and the
+   contents sit side by side in one panel instead — and it takes the same
+   accent-edged treatment as the privacy quote, because it is the other claim on
+   this page a reader will want to check word by word. */
+.offer {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+  align-items: start;
+  background: var(--page);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  padding: 1.4rem 1.5rem;
+}
+.offer .price {
+  margin: 0 0 1rem;
+}
+.offer .prose {
+  margin-bottom: 1.25rem;
+}
+.offer-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+  display: grid;
+  gap: 0.35rem;
+}
+@media (min-width: 52rem) {
+  .offer {
+    grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
+    column-gap: 2.75rem;
+    row-gap: 1.6rem;
+    padding: 1.6rem 1.8rem;
+  }
+  /* Eight short lines against a four-element column: centred, the list reads as
+     placed. Top-aligned it leaves a hole under itself and looks like the column
+     ran out of content. */
+  .offer-list {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 2rem;
+    align-self: center;
+  }
+}
+.price {
+  margin: 0.25rem 0 0.9rem;
+  font-size: 1.9rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.price span {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* ---------- footer ---------- */
+
+footer {
+  padding: 2.5rem 1.5rem 3.5rem;
+  background: var(--night);
+  color: #8fa0b4;
+  text-align: center;
+}
+footer p {
+  margin: 0 auto;
+  max-width: 60ch;
+}
+footer a {
+  color: #c7d3e2;
+  text-decoration: none;
+  font-weight: 600;
+  padding: 0 0.35rem;
+}
+footer a:hover {
+  color: #ffffff;
+  text-decoration: underline;
+}
+footer .fineprint {
+  margin-top: 0.75rem;
+  font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* ---------- conversion surfaces ---------- */
+
+.eyebrow {
+  margin: 0 0 0.9rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7f93ab;
+}
+
+h1 br {
+  display: none;
+}
+@media (min-width: 42rem) {
+  h1 br {
+    display: inline;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin: 2rem 0 0;
+}
+
+/* One visual weight for the action that matters, one for everything else.
+   Two equally loud buttons is the same as none. */
+.cta {
+  display: inline-block;
+  background: var(--sky);
+  color: #08111c;
+  font-weight: 700;
+  font-size: 0.95rem;
+  text-decoration: none;
+  padding: 0.7rem 1.3rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+.cta:hover {
+  background: #6fb6ff;
+}
+.cta.ghost {
+  background: transparent;
+  color: #cddaea;
+  border-color: var(--night-line);
+}
+.cta.ghost:hover {
+  background: #16202b;
+  color: #ffffff;
+}
+.cta.small {
+  padding: 0.4rem 0.9rem;
+  font-size: 0.85rem;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2.5rem;
+  margin: 2.75rem 0 0;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--night-line);
+}
+.stats div {
+  margin: 0;
+}
+.stats dt {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7f93ab;
+}
+.stats dd {
+  margin: 0.2rem 0 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.two {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.75rem;
+  align-items: start;
+}
+@media (min-width: 56rem) {
+  .two {
+    grid-template-columns: 1fr 1fr;
+    gap: 2.5rem;
+  }
+}
+
+/* The three facts and the conclusion they add up to. The visual is the
+   argument: each line is unremarkable until the last one. */
+.chain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.chain li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.75rem 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-weight: 600;
+}
+.chain span {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  flex: none;
+  border-radius: 6px;
+  background: var(--page);
+  border: 1px solid var(--line);
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.chain .out {
+  background: #2a0f0f;
+  border-color: #5c1a1a;
+  color: #ffd9d5;
+}
+.chain .out span {
+  background: #7c1010;
+  border-color: #7c1010;
+  color: #ffffff;
+}
+
+figure {
+  margin: 1.5rem 0 0;
+}
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+figcaption {
+  margin-top: 0.65rem;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  max-width: 62ch;
+}
+.figures {
+  margin-top: 0.5rem;
+}
+
+.steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+.steps li {
+  counter-increment: step;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.15rem 1.25rem;
+}
+.steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  margin-bottom: 0.6rem;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.steps p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+
+.privacy blockquote {
+  font-size: 1.08rem;
+}
+
+.offer .cta {
+  margin-top: 0.2rem;
+}
+
+.cta-band {
+  text-align: center;
+  background: linear-gradient(180deg, var(--night-soft), var(--night));
+  color: #e9eef5;
+}
+.cta-band h2 {
+  color: #ffffff;
+}
+.cta-band .prose {
+  color: #b9c6d6;
+  margin-left: auto;
+  margin-right: auto;
+}
+.cta-band .actions {
+  justify-content: center;
+}

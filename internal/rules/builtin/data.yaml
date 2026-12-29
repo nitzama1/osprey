@@ -1,0 +1,196 @@
+# Combinations anchored on a data store: reachability joined with a missing
+# protection, so a single misconfiguration becomes a disclosure path.
+rules:
+  - id: toxic/public-bucket-unencrypted-with-high-finding
+    title: Publicly reachable, unencrypted S3 bucket with an outstanding high-severity finding
+    severity: high
+    description: >-
+      The bucket is reachable from outside the account, stores objects without
+      encryption at rest, and a high-severity posture check is already failing
+      against it. Encryption would not stop a public read, but its absence
+      shows the bucket was never treated as sensitive — which is exactly the
+      bucket that turns out to hold customer data.
+    remediation: >-
+      Enable the bucket's public-access block and remove any policy statement
+      granting access outside the account, enable default encryption (SSE-KMS
+      for anything regulated), then resolve the outstanding finding. Review
+      access logs for the period the bucket was public.
+    match:
+      anchor:
+        kinds: [resource]
+        types: ["AWS::S3::Bucket"]
+        attrs:
+          encrypted: "false"
+      internet_exposed: true
+      findings:
+        - source: prowler
+          min_severity: high
+          scope: anchor
+
+  - id: toxic/public-bucket-anonymous-write
+    title: S3 bucket grants write access to anonymous principals
+    severity: critical
+    description: >-
+      The bucket is publicly reachable and its policy grants object writes to
+      an unconstrained principal. Anyone on the internet can add or replace
+      objects. Where the bucket backs a website, a software distribution, or a
+      pipeline artifact store, that is arbitrary code execution in whatever
+      consumes those objects.
+    remediation: >-
+      Delete the policy statement whose principal is unconstrained, enable the
+      public-access block, and audit the object listing for content you did not
+      put there. Distribute public content through CloudFront with origin
+      access control rather than a public bucket.
+    match:
+      anchor:
+        kinds: [resource]
+        types: ["AWS::S3::Bucket"]
+      internet_exposed: true
+      edges:
+        - kind: grants
+          direction: in
+          actions: ["s3:PutObject"]
+          attrs:
+            anonymous: "true"
+
+  - id: toxic/public-bucket-destructible-without-versioning
+    title: Publicly reachable S3 bucket allows object deletion and has no versioning
+    severity: high
+    description: >-
+      The bucket is reachable from outside the account and object deletion is
+      granted, but versioning is off, so a delete is unrecoverable. This is the
+      shape ransomware and destructive-defacement incidents exploit: the
+      attacker does not need to exfiltrate anything, only to remove it.
+    remediation: >-
+      Enable versioning (and MFA delete for buckets holding records you must
+      retain), remove delete permissions from any principal that does not need
+      them, and close the public access path.
+    match:
+      anchor:
+        kinds: [resource]
+        types: ["AWS::S3::Bucket"]
+        attrs:
+          versioning: "disabled"
+      internet_exposed: true
+      edges:
+        - kind: grants
+          direction: in
+          actions: ["s3:DeleteObject"]
+
+  - id: toxic/public-unencrypted-datastore
+    title: Publicly reachable database or search cluster without encryption at rest
+    severity: high
+    description: >-
+      A managed data store accepts connections from outside the VPC and stores
+      its data unencrypted. Public reachability makes credential attacks and
+      unauthenticated protocol bugs remotely exploitable, and the missing
+      encryption means every backup, replica and support-plane copy of the data
+      is plaintext too.
+    remediation: >-
+      Remove public accessibility and place the store in private subnets
+      reachable only through a bastion or VPN. Encryption at rest cannot be
+      switched on in place for most engines: create an encrypted replacement,
+      migrate, then retire the unencrypted store.
+    match:
+      anchor:
+        kinds: [resource]
+        types:
+          - "AWS::RDS::DBInstance"
+          - "AWS::RDS::DBCluster"
+          - "AWS::Redshift::Cluster"
+          - "AWS::OpenSearchService::Domain"
+          - "AWS::DocDB::DBCluster"
+          - "AWS::ElastiCache::ReplicationGroup"
+        attrs:
+          encrypted: "false"
+      internet_exposed: true
+
+  - id: toxic/public-datastore-critical-finding
+    title: Publicly reachable data store with a critical posture finding
+    severity: critical
+    description: >-
+      A managed data store is reachable from outside the VPC and a critical
+      posture check is failing against it. Critical checks on data stores are
+      typically default credentials, a disabled authentication mode, or an
+      end-of-life engine version with known remote vulnerabilities — all of
+      which are directly exploitable once the store is reachable.
+    remediation: >-
+      Remove public accessibility first, since that is the fastest way to make
+      the finding unexploitable, then fix the underlying check: upgrade the
+      engine, enable authentication, and rotate credentials.
+    match:
+      anchor:
+        kinds: [resource]
+        types:
+          - "AWS::RDS::DBInstance"
+          - "AWS::RDS::DBCluster"
+          - "AWS::Redshift::Cluster"
+          - "AWS::OpenSearchService::Domain"
+          - "AWS::DocDB::DBCluster"
+          - "AWS::ElastiCache::ReplicationGroup"
+      internet_exposed: true
+      findings:
+        - source: prowler
+          min_severity: critical
+          scope: anchor
+
+  - id: toxic/anonymous-queue-or-topic-unencrypted
+    title: Queue or topic readable by anonymous principals and unencrypted
+    severity: high
+    description: >-
+      The resource policy grants an unconstrained principal access to this
+      queue or topic, and its messages are not encrypted at rest. Messaging
+      infrastructure carries the payloads of everything it connects —
+      identifiers, tokens, order contents — and an anonymous grant makes those
+      payloads readable, or injectable, by anyone who knows the ARN.
+    remediation: >-
+      Replace the unconstrained principal with the specific account or role
+      ARNs that need access, add an aws:SourceArn condition for service
+      publishers, and enable server-side encryption.
+    match:
+      anchor:
+        kinds: [resource]
+        types:
+          - "AWS::SQS::Queue"
+          - "AWS::SNS::Topic"
+        attrs:
+          encrypted: "false"
+      edges:
+        - kind: grants
+          direction: in
+          attrs:
+            anonymous: "true"
+            # The unconditioned kind only. respolicy stamps anonymous on every
+            # Principal:"*" statement and records whether a condition narrows
+            # it, and the ordinary SNS-to-SQS subscription policy is exactly
+            # that: Principal:"*" with aws:SourceArn pinned to one topic. Left
+            # out, this rule reported a HIGH "readable by anonymous principals"
+            # on every unencrypted subscribed queue in the account — noise the
+            # reader has to learn to ignore, in the list whose whole value is
+            # that it is short. The bucket rules above reach the same
+            # conclusion through internet_exposed, which the exposes edge only
+            # carries when the grant is unconditioned.
+            conditioned: "false"
+
+  - id: toxic/public-ecr-repository-critical-cve
+    title: Publicly readable ECR repository serving an image with a critical vulnerability
+    severity: high
+    description: >-
+      The repository is readable from outside the account and its image carries
+      a critical vulnerability. Public readability hands an attacker the exact
+      package inventory of your production workload — including the vulnerable
+      version — so reconnaissance costs nothing, and any embedded configuration
+      or credential in the image layers is public too.
+    remediation: >-
+      Make the repository private unless you deliberately distribute the image,
+      rebuild on a patched base to clear the critical vulnerability, and scan
+      the layer history for embedded secrets before republishing.
+    match:
+      anchor:
+        kinds: [resource]
+        types: ["AWS::ECR::Repository"]
+      internet_exposed: true
+      findings:
+        - source: trivy
+          min_severity: critical
+          scope: anchor

@@ -1,0 +1,7 @@
+# Dependencies and local build noise. The build *output* lives in
+# ../internal/web/dist and is deliberately committed: it is embedded into the
+# osprey binary by go:embed, so it must be present in a clean checkout.
+node_modules/
+*.log
+.vite/
+.DS_Store
